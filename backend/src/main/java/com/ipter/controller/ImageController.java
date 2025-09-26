@@ -1,5 +1,6 @@
 package com.ipter.controller;
 
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +32,6 @@ import com.ipter.dto.OCRResultDTO;
 import com.ipter.dto.ProjectResponse;
 import com.ipter.dto.SerialNumberUpdateRequest;
 import com.ipter.dto.SerialNumberUpdateResponse;
-import com.ipter.dto.UploadAndExtractResponse;
 import com.ipter.service.GeminiService;
 import com.ipter.service.ImageService;
 import com.ipter.service.ProjectService;
@@ -319,22 +319,10 @@ public class ImageController {
                 imageService.saveExtractedDataInline(uploadResp.getImageId(), ocr);
             }
 
-            UploadAndExtractResponse response = new UploadAndExtractResponse();
-            response.setImageId(uploadResp.getImageId());
-            response.setProjectId(uploadResp.getProjectId());
-            response.setImageName(uploadResp.getOriginalFilename());
-            response.setUploadedAt(uploadResp.getUploadedAt());
-            response.setSuccess(ocr.getSuccess());
-            response.setMessage(ocr.getSuccess() ? "Extraction successful" : ("Extraction failed: " + ocr.getErrorMessage()));
-            response.setExtractedText(ocr.getExtractedText());
-            response.setContainerNumbers(ocr.getContainerNumbers());
-            response.setConfidence(ocr.getConfidence());
+            // Create the grid-based response structure
+            Map<String, Object> gridResponse = createGridResponse(ocr, uploadResp);
 
-            Map<String, Object> result = new HashMap<>();
-            result.put("message", "Image uploaded and processed successfully");
-            result.put("data", response);
-
-            return ResponseEntity.ok(result);
+            return ResponseEntity.ok(gridResponse);
 
         } catch (Exception e) {
             logger.error("Error in upload-and-extract: {}", e.getMessage());
@@ -462,5 +450,153 @@ public class ImageController {
             return ResponseEntity.badRequest().body(error);
         }
     }
+
+    /**
+     * Create grid-based response structure matching the expected frontend format
+     */
+    private Map<String, Object> createGridResponse(OCRResultDTO ocr, ImageUploadResponse uploadResp) {
+        Map<String, Object> response = new HashMap<>();
+
+        // Add metadata from upload response
+        response.put("imageId", uploadResp.getImageId());
+        response.put("projectId", uploadResp.getProjectId());
+        response.put("imageName", uploadResp.getOriginalFilename());
+        response.put("uploadedAt", uploadResp.getUploadedAt());
+        response.put("success", ocr.getSuccess());
+
+        // Calculate total containers and average confidence from OCR results
+        int totalContainers = 0;
+        double totalConfidence = 0.0;
+        int confidenceCount = 0;
+
+        if (ocr.getContainerNumbers() != null) {
+            totalContainers = ocr.getContainerNumbers().size();
+            for (OCRResultDTO.ContainerNumberDTO container : ocr.getContainerNumbers()) {
+                if (container.getConfidence() != null) {
+                    totalConfidence += container.getConfidence();
+                    confidenceCount++;
+                }
+            }
+        }
+
+        double averageConfidence = confidenceCount > 0 ? totalConfidence / confidenceCount : 0.0;
+
+        // Use actual grid structure from OCR results if available, otherwise use defaults
+        Map<String, Object> gridStructure = new HashMap<>();
+        int rows = 3;
+        int columns = 5;
+
+        if (ocr.getGridStructure() != null) {
+            if (ocr.getGridStructure().getRows() != null) {
+                rows = ocr.getGridStructure().getRows();
+            }
+            if (ocr.getGridStructure().getColumns() != null) {
+                columns = ocr.getGridStructure().getColumns();
+            }
+            // Use actual total containers from OCR results
+            gridStructure.put("total_products", totalContainers);
+        } else {
+            // Fallback to calculated total containers
+            gridStructure.put("total_products", totalContainers);
+        }
+
+        gridStructure.put("rows", rows);
+        gridStructure.put("columns", columns);
+        response.put("grid_structure", gridStructure);
+
+        // Add calculated fields
+        response.put("totalContainers", totalContainers);
+        response.put("averageConfidence", averageConfidence);
+
+        // Create row data structure using actual OCR results
+        createRowDataFromOCR(response, ocr, rows, columns);
+
+        return response;
+    }
+
+    /**
+     * Create row data structure from OCR results
+     */
+    private void createRowDataFromOCR(Map<String, Object> response, OCRResultDTO ocr, int rows, int columns) {
+        // Parse the extracted text to get the actual row structure from Gemini
+        Map<String, Map<String, Map<String, String>>> rowStructure = parseRowStructureFromExtractedText(ocr.getExtractedText());
+
+        // Create row data structure using the actual Gemini row structure
+        for (int row = 1; row <= rows; row++) {
+            Map<String, Object> rowData = new HashMap<>();
+            String rowKey = "row" + row;
+
+            for (int col = 1; col <= columns; col++) {
+                Map<String, Object> position = new HashMap<>();
+
+                // Check if we have data for this row and position from Gemini
+                if (rowStructure.containsKey(rowKey) &&
+                    rowStructure.get(rowKey).containsKey(String.valueOf(col))) {
+                    Map<String, String> containerData = rowStructure.get(rowKey).get(String.valueOf(col));
+                    position.put("number", containerData.get("number"));
+                    position.put("confidence", containerData.get("confidence"));
+                } else {
+                    // If no data for this position, create empty
+                    position.put("number", "");
+                    position.put("confidence", "0%");
+                }
+
+                rowData.put(String.valueOf(col), position);
+            }
+
+            response.put("row" + row, rowData);
+        }
+    }
+
+    /**
+     * Parse the extracted text to get the row structure as returned by Gemini
+     */
+    private Map<String, Map<String, Map<String, String>>> parseRowStructureFromExtractedText(String extractedText) {
+        Map<String, Map<String, Map<String, String>>> rowStructure = new HashMap<>();
+
+        if (extractedText == null || extractedText.trim().isEmpty()) {
+            return rowStructure;
+        }
+
+        String[] lines = extractedText.split("\n");
+        String currentRow = null;
+
+        for (String line : lines) {
+            line = line.trim();
+
+            // Match row headers like "Row row1:", "Row row2:", etc.
+            if (line.startsWith("Row row") && line.endsWith(":")) {
+                currentRow = line.substring(4, line.length() - 1); // Extract "row1", "row2", etc.
+                rowStructure.put(currentRow, new HashMap<>());
+            }
+            // Match position lines like "  Position 1: 529776 (95%)"
+            else if (currentRow != null && line.startsWith("Position ")) {
+                String[] parts = line.split(":");
+                if (parts.length >= 2) {
+                    String positionPart = parts[0].trim();
+                    String dataPart = parts[1].trim();
+
+                    // Extract position number
+                    String positionStr = positionPart.replace("Position ", "");
+
+                    // Extract container number and confidence
+                    String[] dataParts = dataPart.split(" \\(");
+                    if (dataParts.length >= 2) {
+                        String containerNumber = dataParts[0].trim();
+                        String confidence = dataParts[1].replace(")", "").trim();
+
+                        Map<String, String> containerData = new HashMap<>();
+                        containerData.put("number", containerNumber);
+                        containerData.put("confidence", confidence);
+
+                        rowStructure.get(currentRow).put(positionStr, containerData);
+                    }
+                }
+            }
+        }
+
+        return rowStructure;
+    }
+
 
 }

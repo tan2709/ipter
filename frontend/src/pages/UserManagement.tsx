@@ -20,14 +20,13 @@ import { AuditLogger } from '../utils/auditLogger';
 import { UserPlus, Users, Eye, EyeOff, Loader2, Shield, Building, MapPin, User, Key, Settings, Search, Filter, MoreHorizontal, Calendar, Clock, RefreshCw, AlertCircle, CheckCircle, Edit, Trash2, Unlock, RotateCcw } from 'lucide-react';
 
 const createUserSchema = z.object({
-  username: z.string().min(1, 'Username is required').min(3, 'Username must be at least 3 characters'),
-  loginId: z.string().min(1, 'Login ID is required').min(3, 'Login ID must be at least 3 characters'),
-
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-  role: z.nativeEnum(UserRole),
-  organization: z.string().min(1, 'Organization is required'),
-  designation: z.string().min(1, 'Designation is required'),
-  address: z.string().min(1, 'Address is required'),
+  username: z.string().optional(),
+  loginId: z.string().optional(),
+  password: z.string().optional(),
+  role: z.nativeEnum(UserRole).optional(),
+  organization: z.string().optional(),
+  designation: z.string().optional(),
+  address: z.string().optional(),
   canViewAuditTrail: z.boolean(),
   canCreateProjects: z.boolean(),
   canViewReports: z.boolean(),
@@ -187,8 +186,6 @@ const UserManagement: React.FC = () => {
       canCreateProjects: false,
       canViewReports: false,
       mustChangePassword: false,
-      role: UserRole.USER,
-      organization: 'Zuellig Pharma',
     },
   });
 
@@ -215,14 +212,14 @@ const UserManagement: React.FC = () => {
 
     try {
       const createUserData: CreateUserRequest = {
-        username: data.username,
-        loginId: data.loginId,
-        email: `${data.username}@ipter.local`, // Generate default email based on username
-        password: data.password,
-        role: data.role,
-        organization: data.organization,
-        designation: data.designation,
-        address: data.address,
+        username: data.username || '',
+        loginId: data.loginId || '',
+        email: `${data.username || 'user'}@ipter.local`, // Generate default email based on username
+        password: data.password || '',
+        role: data.role || UserRole.USER,
+        organization: data.organization || '',
+        designation: data.designation || '',
+        address: data.address || '',
         canViewAuditTrail: data.canViewAuditTrail,
         canCreateProjects: data.canCreateProjects,
         canViewReports: data.canViewReports,
@@ -233,17 +230,17 @@ const UserManagement: React.FC = () => {
 
       // Log user creation
       if (user?.username) {
-        await AuditLogger.logUserCreation(data.username, user.username, data.role);
+        await AuditLogger.logUserCreation(data.username || '', user.username, data.role || UserRole.USER);
         await AuditLogger.logFormSubmission(user.username, 'Create User Form', 'User Management', {
-          username: data.username,
-          role: data.role,
-          organization: data.organization,
-          designation: data.designation
+          username: data.username || '',
+          role: data.role || UserRole.USER,
+          organization: data.organization || '',
+          designation: data.designation || ''
         });
       }
 
       // Show success toast
-      showToast(`User ${data.username} has been created successfully!`, 'success');
+      showToast(`User ${data.username || 'New User'} has been created successfully!`, 'success');
 
       // Clear any existing success/error messages
       setSuccess(null);
@@ -574,15 +571,13 @@ const UserManagement: React.FC = () => {
                     </div>
                     <span>Create New User</span>
                   </CardTitle>
-                  <CardDescription className="text-gray-600 text-base">
-                    Fill in the details below to create a new user account for the IPTER system
-                  </CardDescription>
+
                 </CardHeader>
-                <CardContent className="p-8">
-                  <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
+                <CardContent className="p-6">
+                  <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" autoComplete="off">
                     {/* Account Information & Role Section - 4 Field Grid */}
-                    <div className="space-y-6">
-                      <div className="flex items-center space-x-3 pb-4 border-b border-gray-100">
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-3 pb-3 border-b border-gray-100">
                         <div className="p-2 bg-white/60 rounded-lg">
                           <User className="w-4 h-4 text-gray-700" />
                         </div>
@@ -594,13 +589,13 @@ const UserManagement: React.FC = () => {
                         <div className="space-y-2">
                           <Label htmlFor="username" className="text-sm font-medium text-gray-700 flex items-center space-x-2">
                             <span>Username</span>
-                            <span className="text-red-500">*</span>
                           </Label>
                           <div className="relative">
                             <Input
                               id="username"
                               type="text"
-                              placeholder="admin"
+                              placeholder="Enter login ID"
+                              autoComplete="off"
                               {...register('username')}
                               className={`h-9 pl-3 pr-3 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${
                                 errors.username ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : 'border-gray-200 hover:border-gray-300'
@@ -619,13 +614,13 @@ const UserManagement: React.FC = () => {
                         <div className="space-y-2">
                           <Label htmlFor="loginId" className="text-sm font-medium text-gray-700 flex items-center space-x-2">
                             <span>Login ID</span>
-                            <span className="text-red-500">*</span>
                           </Label>
                           <div className="relative">
                             <Input
                               id="loginId"
                               type="text"
-                              placeholder="jdoe01"
+                              placeholder="Enter username"
+                              autoComplete="off"
                               {...register('loginId')}
                               className={`h-9 pl-3 pr-3 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${
                                 errors.loginId ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : 'border-gray-200 hover:border-gray-300'
@@ -644,9 +639,8 @@ const UserManagement: React.FC = () => {
                         <div className="space-y-2">
                           <Label htmlFor="role" className="text-sm font-medium text-gray-700 flex items-center space-x-2">
                             <span>Role</span>
-                            <span className="text-red-500">*</span>
                           </Label>
-                          <Select onValueChange={(value) => setValue('role', value as UserRole)} defaultValue={UserRole.USER}>
+                          <Select onValueChange={(value) => setValue('role', value as UserRole)}>
                             <SelectTrigger className={`h-9 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${
                               errors.role ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : 'border-gray-200 hover:border-gray-300'
                             }`}>
@@ -670,13 +664,13 @@ const UserManagement: React.FC = () => {
                         <div className="space-y-2">
                           <Label htmlFor="password" className="text-sm font-medium text-gray-700 flex items-center space-x-2">
                             <span>Password</span>
-                            <span className="text-red-500">*</span>
                           </Label>
                           <div className="relative">
                             <Input
                               id="password"
                               type={showPassword ? 'text' : 'password'}
-                              placeholder="••••••••"
+                              placeholder="Enter password"
+                              autoComplete="new-password"
                               {...register('password')}
                               className={`h-9 pl-3 pr-10 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${
                                 errors.password ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : 'border-gray-200 hover:border-gray-300'
@@ -701,8 +695,8 @@ const UserManagement: React.FC = () => {
                     </div>
 
                     {/* Organization Details Section */}
-                    <div className="space-y-6">
-                      <div className="flex items-center space-x-3 pb-4 border-b border-gray-100">
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-3 pb-3 border-b border-gray-100">
                         <div className="p-2 bg-orange-50 rounded-lg">
                           <Building className="w-5 h-5 text-orange-600" />
                         </div>
@@ -714,12 +708,12 @@ const UserManagement: React.FC = () => {
                         <div className="space-y-2">
                           <Label htmlFor="organization" className="text-sm font-medium text-gray-700 flex items-center space-x-2">
                             <span>Organization</span>
-                            <span className="text-red-500">*</span>
                           </Label>
                           <Input
                             id="organization"
                             type="text"
-                            placeholder="Zuellig Pharma"
+                            placeholder="Enter organization"
+                            autoComplete="off"
                             {...register('organization')}
                             className={`h-9 pl-3 pr-3 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${
                               errors.organization ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : 'border-gray-200 hover:border-gray-300'
@@ -737,12 +731,12 @@ const UserManagement: React.FC = () => {
                         <div className="space-y-2">
                           <Label htmlFor="designation" className="text-sm font-medium text-gray-700 flex items-center space-x-2">
                             <span>Designation</span>
-                            <span className="text-red-500">*</span>
                           </Label>
                           <Input
                             id="designation"
                             type="text"
-                            placeholder="Manager"
+                            placeholder="Enter designation"
+                            autoComplete="off"
                             {...register('designation')}
                             className={`h-9 pl-3 pr-3 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${
                               errors.designation ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : 'border-gray-200 hover:border-gray-300'
@@ -761,12 +755,12 @@ const UserManagement: React.FC = () => {
                           <Label htmlFor="address" className="text-sm font-medium text-gray-700 flex items-center space-x-2">
                             <MapPin className="w-4 h-4" />
                             <span>Address</span>
-                            <span className="text-red-500">*</span>
                           </Label>
                           <Input
                             id="address"
                             type="text"
-                            placeholder="Changi Plant, Singapore"
+                            placeholder="Enter address"
+                            autoComplete="off"
                             {...register('address')}
                             className={`h-9 pl-3 pr-3 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${
                               errors.address ? 'border-red-400 focus:border-red-400 focus:ring-red-100' : 'border-gray-200 hover:border-gray-300'
@@ -783,21 +777,20 @@ const UserManagement: React.FC = () => {
                     </div>
 
                     {/* Permissions Section */}
-                    <div className="space-y-6">
-                      <div className="flex items-center space-x-3 pb-4 border-b border-gray-100">
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-3 pb-3 border-b border-gray-100">
                         <div className="p-2 bg-indigo-50 rounded-lg">
                           <Settings className="w-5 h-5 text-indigo-600" />
                         </div>
                         <h3 className="text-lg font-semibold text-slate-900">Permissions & Access</h3>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-4">
-                        <div className="flex items-center justify-between p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-100">
-                          <div className="space-y-1">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div className="flex items-center justify-between p-4 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg border border-blue-100">
+                          <div>
                             <Label htmlFor="viewAuditTrail" className="text-sm font-semibold text-gray-800">
                               View Audit Trail
                             </Label>
-                            <p className="text-xs text-gray-600">Allow user to view and access audit trail records</p>
                           </div>
                           <Switch
                             id="canViewAuditTrail"
@@ -807,12 +800,11 @@ const UserManagement: React.FC = () => {
                           />
                         </div>
 
-                        <div className="flex items-center justify-between p-6 bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl border border-green-100">
-                          <div className="space-y-1">
+                        <div className="flex items-center justify-between p-4 bg-gradient-to-r from-green-50 to-emerald-50 rounded-lg border border-green-100">
+                          <div>
                             <Label htmlFor="createProjects" className="text-sm font-semibold text-gray-800">
                               Create Projects
                             </Label>
-                            <p className="text-xs text-gray-600">Allow user to create and manage new projects</p>
                           </div>
                           <Switch
                             id="canCreateProjects"
@@ -822,12 +814,11 @@ const UserManagement: React.FC = () => {
                           />
                         </div>
 
-                        <div className="flex items-center justify-between p-6 bg-gradient-to-r from-purple-50 to-violet-50 rounded-xl border border-purple-100">
-                          <div className="space-y-1">
+                        <div className="flex items-center justify-between p-4 bg-gradient-to-r from-purple-50 to-violet-50 rounded-lg border border-purple-100">
+                          <div>
                             <Label htmlFor="viewReports" className="text-sm font-semibold text-gray-800">
                               View Reports
                             </Label>
-                            <p className="text-xs text-gray-600">Allow user to view and generate system reports</p>
                           </div>
                           <Switch
                             id="canViewReports"
@@ -836,15 +827,13 @@ const UserManagement: React.FC = () => {
                             className="data-[state=checked]:bg-purple-600"
                           />
                         </div>
-
-                        {/* Force Password Change is now automatically enabled for all new users */}
                       </div>
                     </div>
 
 
 
                     {/* Submit Button */}
-                    <div className="flex justify-center pt-8 border-t" style={{ borderColor: '#E4F2E7' }}>
+                    <div className="flex justify-center pt-6 border-t" style={{ borderColor: '#E4F2E7' }}>
                       <Button
                         type="submit"
                         disabled={isLoading}
@@ -1389,7 +1378,7 @@ const UserManagement: React.FC = () => {
                       onCheckedChange={(checked) => setEditValue('canViewReports', checked)}
                     />
                     <Label htmlFor="edit-canViewReports" className="text-sm">
-                      Can View Reports
+                      Can View Project Data
                     </Label>
                   </div>
                   <div className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg">

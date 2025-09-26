@@ -1,27 +1,28 @@
 import axios from 'axios';
+import { demoLock } from '../utils/demoLock';
 
 // Use full backend URL directly
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8080/api';
 
-// Utility function to get valid token from localStorage
+// Utility function to get valid token from sessionStorage (consistent with AuthContext)
 const getValidToken = (): string | null => {
-  const rawToken = localStorage.getItem('token');
+  const rawToken = sessionStorage.getItem('token');
   return rawToken && rawToken !== 'null' && rawToken !== 'undefined' ? rawToken : null;
 };
 
 // Utility function to clean invalid tokens
 const cleanInvalidTokens = (): void => {
-  const rawToken = localStorage.getItem('token');
-  const rawRefreshToken = localStorage.getItem('refreshToken');
+  const rawToken = sessionStorage.getItem('token');
+  const rawRefreshToken = sessionStorage.getItem('refreshToken');
 
   if (rawToken === 'null' || rawToken === 'undefined') {
-    console.warn('Cleaning invalid token from localStorage:', rawToken);
-    localStorage.removeItem('token');
+    console.warn('Cleaning invalid token from sessionStorage:', rawToken);
+    sessionStorage.removeItem('token');
   }
 
   if (rawRefreshToken === 'null' || rawRefreshToken === 'undefined') {
-    console.warn('Cleaning invalid refresh token from localStorage:', rawRefreshToken);
-    localStorage.removeItem('refreshToken');
+    console.warn('Cleaning invalid refresh token from sessionStorage:', rawRefreshToken);
+    sessionStorage.removeItem('refreshToken');
   }
 };
 
@@ -33,9 +34,20 @@ const api = axios.create({
   withCredentials: true, // Include credentials for CORS
 });
 
-// Request interceptor to add auth token
+// Request interceptor to add auth token and demo protection
 api.interceptors.request.use(
   (config) => {
+    // Demo protection: Check if demo is expired before making any API calls
+    try {
+      if (!demoLock.isAccessAllowed()) {
+        console.warn('Demo expired - blocking API request:', config.url);
+        return Promise.reject(new Error('Demo application has expired'));
+      }
+    } catch (error) {
+      console.error('Demo check failed - blocking API request:', error);
+      return Promise.reject(new Error('Demo verification failed'));
+    }
+
     // Clean any invalid tokens first
     cleanInvalidTokens();
 
@@ -55,7 +67,7 @@ api.interceptors.request.use(
       config.headers.Authorization = `Bearer ${token}`;
       console.log('Authorization header set:', config.headers.Authorization.substring(0, 30) + '...');
     } else {
-      console.warn('No valid token found in localStorage for authenticated request to:', config.url);
+      console.warn('No valid token found in sessionStorage for authenticated request to:', config.url);
     }
     return config;
   },
@@ -100,7 +112,7 @@ api.interceptors.response.use(
       const isTokenAlreadyInvalid = !currentToken;
 
       try {
-        const rawRefreshToken = localStorage.getItem('refreshToken');
+        const rawRefreshToken = sessionStorage.getItem('refreshToken');
         const refreshToken = rawRefreshToken && rawRefreshToken !== 'null' && rawRefreshToken !== 'undefined' ? rawRefreshToken : null;
 
         if (refreshToken) {
@@ -110,7 +122,7 @@ api.interceptors.response.use(
           });
 
           const { token } = response.data;
-          localStorage.setItem('token', token);
+          sessionStorage.setItem('token', token);
           console.log('Token refreshed successfully');
 
           // Retry the original request
@@ -122,10 +134,10 @@ api.interceptors.response.use(
           // Only remove tokens if they weren't already invalid
           // This prevents removing valid tokens when audit endpoints fail due to other reasons
           if (!isTokenAlreadyInvalid) {
-            localStorage.removeItem('token');
-            localStorage.removeItem('refreshToken');
+            sessionStorage.removeItem('token');
+            sessionStorage.removeItem('refreshToken');
           } else {
-            console.log('Token was already invalid, not removing from localStorage');
+            console.log('Token was already invalid, not removing from sessionStorage');
           }
 
           // Don't auto-redirect for audit endpoints - let the component handle it
@@ -141,10 +153,10 @@ api.interceptors.response.use(
 
         // Only remove tokens if they weren't already invalid
         if (!isTokenAlreadyInvalid) {
-          localStorage.removeItem('token');
-          localStorage.removeItem('refreshToken');
+          sessionStorage.removeItem('token');
+          sessionStorage.removeItem('refreshToken');
         } else {
-          console.log('Token was already invalid, not removing from localStorage after refresh failure');
+          console.log('Token was already invalid, not removing from sessionStorage after refresh failure');
         }
 
         // Don't auto-redirect for audit endpoints - let the component handle it
@@ -201,6 +213,7 @@ export interface User {
   firstName?: string;
   lastName?: string;
   roles?: string[];
+  mustChangePassword?: boolean;
 }
 
 export interface AuthResponse {
@@ -335,7 +348,7 @@ export const authAPI = {
   // Debug function to validate current token
   validateCurrentToken: async (): Promise<{ valid: boolean; user?: any; error?: string }> => {
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('token');
       if (!token) {
         return { valid: false, error: 'No token found' };
       }
@@ -559,6 +572,16 @@ export interface ProjectViewDataResponse {
   masterData: string[];
   images: ImageDataSummary[];
   summary: ProjectSummary;
+  /**
+   * Completion percentage calculated as (matched / total from PDFs) * 100
+   * Rounded to two decimals by backend; may be 0 if no PDF data exists
+   */
+  completionPercentage: number;
+  /**
+   * Effective project status derived from completion rules.
+   * Preserves ARCHIVED/DELETED, auto-COMPLETED at 100%, ACTIVE otherwise.
+   */
+  status: ProjectStatus;
 }
 
 export interface ImageDataSummary {
@@ -600,20 +623,40 @@ export interface GridStructure {
   total_products: number;
 }
 
+// New grid-based response format from backend
+export interface GridPosition {
+  number: string;
+  confidence: string;
+}
+
+export interface GridRow {
+  [position: string]: GridPosition; // "1", "2", "3", etc.
+}
+
 export interface GeminiExtractionResponse {
-  data: {
-    imageId: string;
-    projectId: string;
-    imageName: string;
-    uploadedAt: string;
-    success: boolean;
-    message: string;
-    extractedText: string;
-    containerNumbers: ContainerNumber[];
-    confidence: number;
-    grid_structure?: GridStructure;
+  // Metadata
+  imageId: string;
+  projectId: string;
+  imageName: string;
+  uploadedAt: string;
+  success: boolean;
+
+  // Grid structure
+  grid_structure: {
+    rows: number;
+    columns: number;
+    total_products: number;
   };
-  message: string;
+
+  // New calculated fields
+  totalContainers: number;
+  averageConfidence: number;
+
+  // Row data
+  row1: GridRow;
+  row2: GridRow;
+  row3: GridRow;
+  [key: string]: any; // Allow for additional row properties
 }
 
 export interface SerialNumberUpdate {
@@ -988,6 +1031,14 @@ export const projectAPI = {
   // Process PDF file with request body
   processPdfFileWithRequest: async (data: ProcessPdfRequest): Promise<{ message: string; result: ProcessPdfResponse }> => {
     const response = await api.post('/projects/process-pdf', data);
+    return response.data;
+  },
+
+  // Fetch image blob with authentication
+  fetchImageBlob: async (imageId: string): Promise<Blob> => {
+    const response = await api.get(`/images/${imageId}/view`, {
+      responseType: 'blob'
+    });
     return response.data;
   },
 };

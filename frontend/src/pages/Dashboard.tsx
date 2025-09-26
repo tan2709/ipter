@@ -75,9 +75,6 @@ const Dashboard: React.FC = () => {
           <Card className="max-w-2xl mx-auto">
             <CardHeader>
               <CardTitle className="text-2xl font-header">Application Status</CardTitle>
-              <CardDescription>
-                Current development status and next steps
-              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">

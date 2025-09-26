@@ -1,17 +1,20 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
 import { Input } from './ui/input';
-import { ContainerNumber, GridStructure } from '../services/api';
+import { ContainerNumber, GridStructure, GeminiExtractionResponse } from '../services/api';
 
 interface ContainerGridVisualizationProps {
   imageUrl: string;
   imageName: string;
-  containerNumbers: ContainerNumber[];
-  extractedText: string;
-  confidence: number;
+  extractionResult?: GeminiExtractionResponse; // New grid-based response
+  // Legacy props for backward compatibility
+  containerNumbers?: ContainerNumber[];
+  extractedText?: string;
+  confidence?: number;
   gridStructure?: GridStructure;
   editable?: boolean;
+  disabled?: boolean;
   onSerialNumberChange?: (row: number, position: number, value: string) => void;
 }
 
@@ -32,11 +35,14 @@ interface EditableGridCell {
 const ContainerGridVisualization: React.FC<ContainerGridVisualizationProps> = ({
   imageUrl,
   imageName,
-  containerNumbers,
-  extractedText,
-  confidence,
+  extractionResult,
+  // Legacy props for backward compatibility
+  containerNumbers = [],
+  extractedText = '',
+  confidence = 0,
   gridStructure,
   editable = false,
+  disabled = false,
   onSerialNumberChange
 }) => {
   const [showMagnifier, setShowMagnifier] = useState(false);
@@ -44,59 +50,47 @@ const ContainerGridVisualization: React.FC<ContainerGridVisualizationProps> = ({
   const [magnifierOffset, setMagnifierOffset] = useState({ x: 0, y: 0 });
   const [editableGrid, setEditableGrid] = useState<EditableGridCell[][]>([]);
   const imageRef = useRef<HTMLImageElement>(null);
-  // Build editable grid structure from AI extraction and grid structure
-  const buildEditableGrid = useCallback((): EditableGridCell[][] => {
-    // Use explicit grid structure if available, otherwise parse from extracted text
-    let rows = 0;
-    let columns = 0;
 
-    if (gridStructure) {
-      rows = gridStructure.rows;
-      columns = gridStructure.columns;
-    } else {
-      // Fallback to parsing extracted text
-      const gridPositions = parseGridStructure();
-      rows = Math.max(...gridPositions.map(p => p.row), 0);
-      columns = Math.max(...gridPositions.map(p => p.position), 0);
+  // Parse new grid-based response format
+  const parseNewGridFormat = useCallback((): GridPosition[] => {
+    if (!extractionResult?.grid_structure) return [];
+
+    const gridPositions: GridPosition[] = [];
+    const { rows, columns } = extractionResult.grid_structure;
+
+    // Parse each row
+    for (let rowNum = 1; rowNum <= rows; rowNum++) {
+      const rowKey = `row${rowNum}`;
+      const rowData = extractionResult[rowKey];
+
+      if (rowData) {
+        // Parse each position in the row
+        for (let colNum = 1; colNum <= columns; colNum++) {
+          const positionData = rowData[colNum.toString()];
+          if (positionData) {
+            // Create a ContainerNumber-like object for compatibility
+            const container: ContainerNumber = {
+              number: positionData.number,
+              confidence: parseFloat(positionData.confidence.replace('%', '')),
+              bounding_box: null,
+              validation_status: 'VALID'
+            };
+
+            gridPositions.push({
+              row: rowNum,
+              position: colNum,
+              container
+            });
+          }
+        }
+      }
     }
 
-    // Initialize empty grid
-    const grid: EditableGridCell[][] = [];
-    for (let r = 0; r < rows; r++) {
-      const row: EditableGridCell[] = [];
-      for (let c = 0; c < columns; c++) {
-        row.push({
-          row: r + 1,
-          position: c + 1,
-          serialNumber: '',
-          confidence: 0,
-          isOriginal: false
-        });
-      }
-      grid.push(row);
-    }
-
-    // Populate with AI-extracted data
-    const gridPositions = parseGridStructure();
-    gridPositions.forEach(pos => {
-      const rowIndex = pos.row - 1;
-      const colIndex = pos.position - 1;
-      if (rowIndex >= 0 && rowIndex < rows && colIndex >= 0 && colIndex < columns) {
-        grid[rowIndex][colIndex] = {
-          row: pos.row,
-          position: pos.position,
-          serialNumber: pos.container.number,
-          confidence: pos.container.confidence,
-          isOriginal: true
-        };
-      }
-    });
-
-    return grid;
-  }, [gridStructure, containerNumbers, extractedText]);
+    return gridPositions;
+  }, [extractionResult]);
 
   // Parse the extracted text to determine grid structure (fallback method)
-  const parseGridStructure = (): GridPosition[] => {
+  const parseGridStructure = useCallback((): GridPosition[] => {
     const gridPositions: GridPosition[] = [];
     const lines = extractedText.split('\n').filter(line => line.trim());
 
@@ -150,19 +144,78 @@ const ContainerGridVisualization: React.FC<ContainerGridVisualizationProps> = ({
     });
 
     return gridPositions;
-  };
+  }, [extractedText, containerNumbers]);
 
-  // Initialize editable grid when data changes
-  React.useEffect(() => {
-    if (editable) {
-      const grid = buildEditableGrid();
-      setEditableGrid(grid);
+  // Build editable grid structure from AI extraction and grid structure
+  const buildEditableGrid = useCallback((): EditableGridCell[][] => {
+    // Use new grid format if available, otherwise fall back to legacy parsing
+    const gridPositions = extractionResult ? parseNewGridFormat() : parseGridStructure();
+
+    // Calculate actual dimensions from the data
+    const rows = Math.max(...gridPositions.map(p => p.row), 0);
+    const columns = Math.max(...gridPositions.map(p => p.position), 0);
+
+    console.log(`Building grid: ${rows} rows × ${columns} columns from ${gridPositions.length} positions`);
+
+    // Initialize empty grid
+    const grid: EditableGridCell[][] = [];
+    for (let r = 0; r < rows; r++) {
+      const row: EditableGridCell[] = [];
+      for (let c = 0; c < columns; c++) {
+        row.push({
+          row: r + 1,
+          position: c + 1,
+          serialNumber: '',
+          confidence: 0,
+          isOriginal: false
+        });
+      }
+      grid.push(row);
     }
-  }, [editable, buildEditableGrid]);
+
+    // Populate with AI-extracted data
+    gridPositions.forEach(pos => {
+      const rowIndex = pos.row - 1;
+      const colIndex = pos.position - 1;
+      if (rowIndex >= 0 && rowIndex < rows && colIndex >= 0 && colIndex < columns) {
+        grid[rowIndex][colIndex] = {
+          row: pos.row,
+          position: pos.position,
+          serialNumber: pos.container.number,
+          confidence: pos.container.confidence,
+          isOriginal: true
+        };
+      }
+    });
+
+    return grid;
+  }, [extractionResult, gridStructure, containerNumbers, extractedText, parseNewGridFormat, parseGridStructure]);
+
+  // Compute editable grid using useMemo to avoid infinite loops
+  const computedEditableGrid = useMemo(() => {
+    if (!editable) return [];
+    return buildEditableGrid();
+  }, [
+    editable,
+    extractionResult?.imageId,
+    extractionResult?.grid_structure?.rows,
+    extractionResult?.grid_structure?.columns,
+    extractionResult?.grid_structure?.total_products,
+    containerNumbers?.length,
+    extractedText?.length,
+    gridStructure
+  ]);
+
+  // Update state only when computed grid changes
+  React.useEffect(() => {
+    if (editable && computedEditableGrid.length > 0) {
+      setEditableGrid(computedEditableGrid);
+    }
+  }, [editable, computedEditableGrid]);
 
   // Handle serial number changes
   const handleSerialNumberChange = (row: number, position: number, value: string) => {
-    if (!editable) return;
+    if (!editable || disabled) return;
 
     setEditableGrid(prev => {
       const newGrid = prev.map(r => [...r]);
@@ -190,6 +243,90 @@ const ContainerGridVisualization: React.FC<ContainerGridVisualizationProps> = ({
     if (confidence >= 90) return 'bg-green-100 border-green-300 text-green-800';
     if (confidence >= 80) return 'bg-orange-100 border-orange-300 text-orange-800';
     return 'bg-red-100 border-red-300 text-red-800';
+  };
+
+  // Function to detect duplicate serial numbers and return their positions
+  const getDuplicateSerials = () => {
+    const serialCounts: { [serial: string]: { row: number; position: number }[] } = {};
+    const duplicates: { [serial: string]: { row: number; position: number }[] } = {};
+
+    // Count occurrences of each serial number
+    editableGrid.forEach((row, rowIndex) => {
+      row.forEach((cell, colIndex) => {
+        const serial = cell.serialNumber.trim();
+        if (serial) {
+          if (!serialCounts[serial]) {
+            serialCounts[serial] = [];
+          }
+          serialCounts[serial].push({ row: rowIndex, position: colIndex });
+        }
+      });
+    });
+
+    // Find duplicates (serials that appear more than once)
+    Object.entries(serialCounts).forEach(([serial, positions]) => {
+      if (positions.length > 1) {
+        duplicates[serial] = positions;
+      }
+    });
+
+    return duplicates;
+  };
+
+  // Generate infinite duplicate colors using HSL color space
+  const generateDuplicateColor = (groupIndex: number) => {
+    // Use HSL to generate distinct colors
+    // Hue: spread across color wheel (0-360 degrees)
+    // Saturation: 40-60% for pleasant pastels
+    // Lightness: 85-95% for light backgrounds
+    const hue = (groupIndex * 137.5) % 360; // Golden angle for good distribution
+    const saturation = 45 + (groupIndex % 3) * 5; // 45%, 50%, 55%
+    const lightness = 88 + (groupIndex % 2) * 4; // 88%, 92%
+
+    return {
+      background: `hsl(${hue}, ${saturation}%, ${lightness}%)`,
+      border: `hsl(${hue}, ${saturation + 20}%, ${lightness - 25}%)`,
+      ring: `hsl(${hue}, ${saturation + 15}%, ${lightness - 15}%)`
+    };
+  };
+
+  // Function to get duplicate styling for a cell
+  const getDuplicateStyle = (row: number, position: number) => {
+    const duplicates = getDuplicateSerials();
+    const cell = editableGrid[row]?.[position];
+    if (!cell) return '';
+
+    const serial = cell.serialNumber.trim();
+    if (duplicates[serial]) {
+      const duplicateGroups = Object.keys(duplicates);
+      const groupIndex = duplicateGroups.indexOf(serial);
+      const colors = generateDuplicateColor(groupIndex);
+
+      // Return inline styles for dynamic colors
+      return `border-2 ring-2`;
+    }
+    return '';
+  };
+
+  // Function to get duplicate background style for a cell
+  const getDuplicateBackgroundStyle = (row: number, position: number) => {
+    const duplicates = getDuplicateSerials();
+    const cell = editableGrid[row]?.[position];
+    if (!cell) return {};
+
+    const serial = cell.serialNumber.trim();
+    if (duplicates[serial]) {
+      const duplicateGroups = Object.keys(duplicates);
+      const groupIndex = duplicateGroups.indexOf(serial);
+      const colors = generateDuplicateColor(groupIndex);
+
+      return {
+        backgroundColor: colors.background,
+        borderColor: colors.border,
+        boxShadow: `0 0 0 2px ${colors.ring}`
+      };
+    }
+    return {};
   };
 
   const getConfidenceBadgeColor = (confidence: number): string => {
@@ -360,9 +497,9 @@ const ContainerGridVisualization: React.FC<ContainerGridVisualizationProps> = ({
             <span>Container Extraction Results</span>
           </CardTitle>
           <div className="flex items-center space-x-2">
-            <span className="text-sm text-gray-600">Overall Confidence:</span>
-            <Badge className={`${getConfidenceBadgeColor(confidence)} text-white`}>
-              {confidence.toFixed(2)}%
+            <span className="text-sm text-gray-600">Average Confidence:</span>
+            <Badge className={`${getConfidenceBadgeColor(extractionResult?.averageConfidence || confidence)} text-white`}>
+              {(extractionResult?.averageConfidence || confidence).toFixed(2)}%
             </Badge>
           </div>
         </div>
@@ -377,7 +514,9 @@ const ContainerGridVisualization: React.FC<ContainerGridVisualizationProps> = ({
               <div className="w-4 h-4 bg-blue-500 rounded-full"></div>
               <h3 className="text-base font-semibold text-gray-900">Original Image</h3>
               <Badge variant="outline" className="text-xs">
-                {containerNumbers.length} containers detected
+                {extractionResult ?
+                  extractionResult.totalContainers || 0 :
+                  containerNumbers.length} containers detected
               </Badge>
             </div>
             <div className="relative bg-gray-50 rounded-lg border border-gray-200 overflow-hidden">
@@ -442,24 +581,36 @@ const ContainerGridVisualization: React.FC<ContainerGridVisualizationProps> = ({
                         if (editable && cell && 'serialNumber' in cell) {
                           // Editable mode - render input fields
                           const editableCell = cell as EditableGridCell;
+                          const duplicateStyle = getDuplicateStyle(rowIndex, colIndex);
+                          const duplicateBackgroundStyle = getDuplicateBackgroundStyle(rowIndex, colIndex);
+
+                          // Priority: Duplicate styling > User-edited > Confidence-based
+                          let cellStyle = '';
+                          if (duplicateStyle) {
+                            cellStyle = duplicateStyle; // Highest priority for duplicates
+                          } else if (editableCell.serialNumber) {
+                            cellStyle = editableCell.isOriginal
+                              ? getConfidenceColor(editableCell.confidence)
+                              : 'bg-blue-50 border-blue-300'; // User-edited styling
+                          } else {
+                            cellStyle = 'bg-gray-50 border-gray-200';
+                          }
+
                           return (
                             <div
                               key={colIndex}
                               className={`
                                 h-12 rounded border flex flex-col items-center justify-center p-1 transition-all
-                                ${editableCell.serialNumber
-                                  ? editableCell.isOriginal
-                                    ? getConfidenceColor(editableCell.confidence)
-                                    : 'bg-blue-50 border-blue-300' // User-edited styling
-                                  : 'bg-gray-50 border-gray-200'
-                                }
+                                ${cellStyle}
                               `}
+                              style={duplicateBackgroundStyle}
                             >
                               <Input
                                 value={editableCell.serialNumber}
                                 onChange={(e) => handleSerialNumberChange(editableCell.row, editableCell.position, e.target.value)}
                                 placeholder="Serial"
-                                className="h-6 text-xs font-mono text-center border-0 bg-transparent focus:bg-white/90 focus:border focus:border-blue-400 rounded px-1"
+                                disabled={disabled}
+                                className={`h-6 text-xs font-mono text-center border-0 bg-transparent focus:bg-white/90 focus:border focus:border-blue-400 rounded px-1 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 style={{ minWidth: '40px' }}
                               />
                               {editableCell.serialNumber && (
@@ -510,22 +661,52 @@ const ContainerGridVisualization: React.FC<ContainerGridVisualizationProps> = ({
 
         {/* Confidence Legend */}
         <div className="mt-6 bg-gray-50 rounded-lg border border-gray-200 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-gray-700">Confidence Levels:</span>
-            <div className="flex items-center space-x-6">
-              <div className="flex items-center space-x-2">
-                <div className="w-4 h-4 bg-green-100 border border-green-300 rounded"></div>
-                <span className="text-xs text-gray-600">High (≥90%)</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-4 h-4 bg-orange-100 border border-orange-300 rounded"></div>
-                <span className="text-xs text-gray-600">Medium (80-89%)</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-4 h-4 bg-red-100 border border-red-300 rounded"></div>
-                <span className="text-xs text-gray-600">Low (&lt;80%)</span>
+          <div className="space-y-3">
+            {/* Confidence Levels */}
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium text-gray-700">Confidence Levels:</span>
+              <div className="flex items-center space-x-6">
+                <div className="flex items-center space-x-2">
+                  <div className="w-4 h-4 bg-green-100 border border-green-300 rounded"></div>
+                  <span className="text-xs text-gray-600">High (≥90%)</span>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <div className="w-4 h-4 bg-orange-100 border border-orange-300 rounded"></div>
+                  <span className="text-xs text-gray-600">Medium (80-89%)</span>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <div className="w-4 h-4 bg-red-100 border border-red-300 rounded"></div>
+                  <span className="text-xs text-gray-600">Low (&lt;80%)</span>
+                </div>
               </div>
             </div>
+
+            {/* Duplicate Detection */}
+            {Object.keys(getDuplicateSerials()).length > 0 && (
+              <div className="flex items-center justify-between border-t pt-3">
+                <span className="text-sm font-medium text-gray-700">Duplicate Serials Detected:</span>
+                <div className="flex items-center space-x-4 flex-wrap">
+                  {Object.keys(getDuplicateSerials()).map((serial, index) => {
+                    const colors = generateDuplicateColor(index);
+                    return (
+                      <div key={serial} className="flex items-center space-x-2">
+                        <div
+                          className="w-4 h-4 border-2 rounded"
+                          style={{
+                            backgroundColor: colors.background,
+                            borderColor: colors.border,
+                            boxShadow: `0 0 0 1px ${colors.ring}`
+                          }}
+                        ></div>
+                        <span className="text-xs text-gray-600">
+                          {serial} (Group {index + 1})
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </CardContent>

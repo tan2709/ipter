@@ -363,9 +363,6 @@ const ProjectManagement: React.FC = () => {
                   </div>
                   <div>
                     <span>Create New Project</span>
-                    <div className="text-sm font-normal text-gray-600 mt-1 font-body">
-                      Add a new pharmaceutical shipment project
-                    </div>
                   </div>
                 </CardTitle>
                 {/* <CardDescription className="text-gray-600 mt-3" style={{ fontFamily: 'Verdana, sans-serif' }}>
@@ -576,7 +573,7 @@ const ProjectManagement: React.FC = () => {
                         className="h-9"
                       />
                       <p className="text-xs text-gray-500">
-                        Provide an example serial number format to help AI extract similar numbers more accurately from images
+                        Provide any serial number from the PDF to extrat accurately.
                       </p>
                     </div>
 

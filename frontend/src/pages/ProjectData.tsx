@@ -47,10 +47,94 @@ const ProjectData: React.FC = () => {
   const [selectedStatistic, setSelectedStatistic] = useState<string | null>(null);
   const [verificationFilter, setVerificationFilter] = useState<'all' | 'matched' | 'unmatched' | 'duplicates'>('all');
   const [searchSerial, setSearchSerial] = useState('');
+  const [imageBlobUrls, setImageBlobUrls] = useState<Map<string, string>>(new Map());
 
   // Filter and search states for verification matrix
   const [matrixSearchTerm, setMatrixSearchTerm] = useState('');
   const [matrixStatusFilter, setMatrixStatusFilter] = useState<'all' | 'verified' | 'unverified'>('all');
+
+  // Function to fetch image with authentication and create blob URL
+  const fetchImageBlob = useCallback(async (imageId: string): Promise<string | null> => {
+    try {
+      // Check if we already have a blob URL for this image
+      if (imageBlobUrls.has(imageId)) {
+        return imageBlobUrls.get(imageId)!;
+      }
+
+      const blob = await projectAPI.fetchImageBlob(imageId);
+      const blobUrl = URL.createObjectURL(blob);
+
+      // Store the blob URL for future use
+      setImageBlobUrls(prev => new Map(prev).set(imageId, blobUrl));
+
+      return blobUrl;
+    } catch (error) {
+      console.error('Error fetching image:', error);
+      return null;
+    }
+  }, [imageBlobUrls]);
+
+  // Cleanup blob URLs when component unmounts
+  useEffect(() => {
+    return () => {
+      imageBlobUrls.forEach(url => URL.revokeObjectURL(url));
+    };
+  }, [imageBlobUrls]);
+
+  // Component to display image with authentication
+  const ImageWithAuth: React.FC<{ imageId: string; imageName: string; className?: string }> = ({ imageId, imageName, className }) => {
+    const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [hasError, setHasError] = useState(false);
+
+    useEffect(() => {
+      const loadImage = async () => {
+        setIsLoading(true);
+        setHasError(false);
+
+        const url = await fetchImageBlob(imageId);
+        if (url) {
+          setBlobUrl(url);
+        } else {
+          setHasError(true);
+        }
+        setIsLoading(false);
+      };
+
+      loadImage();
+    }, [imageId]);
+
+    if (isLoading) {
+      return (
+        <div className="w-full h-full flex items-center justify-center text-gray-400">
+          <div className="text-center">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-400 mx-auto mb-2"></div>
+            <p className="text-sm">Loading image...</p>
+          </div>
+        </div>
+      );
+    }
+
+    if (hasError || !blobUrl) {
+      return (
+        <div className="w-full h-full flex items-center justify-center text-gray-400">
+          <div className="text-center">
+            <ImageIcon className="w-12 h-12 mx-auto mb-2 opacity-50" />
+            <p className="text-sm">No preview available</p>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <img
+        src={blobUrl}
+        alt={imageName}
+        className={className || "w-full h-full object-contain"}
+        onError={() => setHasError(true)}
+      />
+    );
+  };
 
   const loadActiveProjects = useCallback(async () => {
     try {
@@ -182,6 +266,14 @@ const ProjectData: React.FC = () => {
     });
   };
 
+  // Derived completion and effective status for UI (fallback-safe)
+  const effectiveStatus = projectViewData?.status ?? selectedProject?.status ?? ProjectStatus.ACTIVE;
+  const totalFromPdf = projectViewData?.summary?.totalMasterSerialNos ?? 0;
+  const matchedFromPdf = projectViewData?.summary?.matchedSerialNos ?? 0;
+  const completionPct = projectViewData?.completionPercentage ?? (
+    totalFromPdf > 0 ? Math.round((matchedFromPdf / totalFromPdf) * 10000) / 100 : 0
+  );
+
   return (
     <div className="min-h-screen bg-z-ivory">
       {/* Header Section */}
@@ -211,26 +303,32 @@ const ProjectData: React.FC = () => {
           {/* Project Selection in Hero Section */}
           <div className="mt-6">
             {/* Project Dropdown */}
-            <div className="max-w-md">
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-700" style={{ fontFamily: 'Verdana, sans-serif' }}>
-                  Active Projects ({activeProjects.length})
-                </label>
+            <div className="flex items-center space-x-4">
+              <label className="text-sm font-medium text-gray-700 whitespace-nowrap" style={{ fontFamily: 'Verdana, sans-serif' }}>
+                Active Projects ({activeProjects.length}):
+              </label>
+              <div className="min-w-[300px]">
                 <Select onValueChange={handleProjectSelect} disabled={isLoadingProjects} value={selectedProject?.id || ""}>
-                  <SelectTrigger className="h-12 bg-white/80">
-                    <SelectValue placeholder={isLoadingProjects ? "Loading projects..." : "Select a project"} />
+                  <SelectTrigger className="h-10 bg-white/80 text-sm w-full">
+                    <SelectValue placeholder={isLoadingProjects ? "Loading projects..." : activeProjects.length === 0 ? "No projects available" : "Select a project"} />
                   </SelectTrigger>
-                  <SelectContent>
-                    {activeProjects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>
-                        <div className="flex flex-col">
-                          <span className="font-medium">{project.name}</span>
-                          <span className="text-xs text-gray-500">
-                            Created: {formatDate(project.createdAt)}
-                          </span>
-                        </div>
+                  <SelectContent className="min-w-[300px]">
+                    {activeProjects.length === 0 ? (
+                      <SelectItem value="no-projects" disabled>
+                        <span className="text-gray-500">No active projects found</span>
                       </SelectItem>
-                    ))}
+                    ) : (
+                      activeProjects.map((project) => (
+                        <SelectItem key={project.id} value={project.id}>
+                          <div className="flex flex-col items-start w-full">
+                            <span className="font-medium text-left">{project.name}</span>
+                            <span className="text-xs text-gray-500 text-left">
+                              Created: {formatDate(project.createdAt)}
+                            </span>
+                          </div>
+                        </SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -257,13 +355,11 @@ const ProjectData: React.FC = () => {
                 <Card className="bg-z-light-green shadow-lg border border-gray-200 rounded-xl">
                   <CardHeader className="border-b border-gray-200 p-6 bg-z-pale-green">
                     <div className="flex items-start justify-between">
-                      <div>
-                        <CardTitle className="text-2xl font-bold text-gray-900 mb-2" style={{ fontFamily: 'Georgia, serif' }}>
+                      <div className="flex items-center space-x-3">
+                        <CardTitle className="text-2xl font-bold text-gray-900" style={{ fontFamily: 'Georgia, serif' }}>
                           {selectedProject.name}
                         </CardTitle>
-                        <div className="flex items-center space-x-4">
-                          {getStatusBadge(selectedProject.status)}
-                        </div>
+                        {getStatusBadge(selectedProject.status)}
                       </div>
                       <div className="text-right">
                         <p className="text-sm text-gray-500">Created by</p>
@@ -299,19 +395,19 @@ const ProjectData: React.FC = () => {
                     </TabsTrigger>
                   </TabsList>
 
-                  <TabsContent value="details" className="mt-6">
+                  <TabsContent value="details" className="mt-4">
                     <Card className="bg-z-light-green shadow-lg border border-gray-200 rounded-xl">
-                      <CardContent className="p-6 space-y-8">
+                      <CardContent className="p-4 space-y-4">
 
                     {/* Shipment Details Section */}
-                    <div className="space-y-4">
-                      <div className="flex items-center space-x-3 pb-4 border-b border-gray-100">
-                        <div className="p-2 bg-blue-50 rounded-lg">
-                          <Truck className="w-5 h-5 text-blue-600" />
+                    <div className="space-y-2">
+                      <div className="flex items-center space-x-2 pb-2 border-b border-gray-100">
+                        <div className="p-1 bg-blue-50 rounded-lg">
+                          <Truck className="w-4 h-4 text-blue-600" />
                         </div>
-                        <h3 className="text-lg font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Shipment Details</h3>
+                        <h3 className="text-base font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Shipment Details</h3>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                         <div>
                           <p className="text-xs text-gray-500">Shipper</p>
                           <p className="text-sm font-medium">{selectedProject.shipper || 'Not specified'}</p>
@@ -332,14 +428,14 @@ const ProjectData: React.FC = () => {
                     </div>
 
                     {/* Product Details Section */}
-                    <div className="space-y-4">
-                      <div className="flex items-center space-x-3 pb-4 border-b border-gray-100">
-                        <div className="p-2 bg-green-50 rounded-lg">
-                          <Package className="w-5 h-5 text-green-600" />
+                    <div className="space-y-2">
+                      <div className="flex items-center space-x-2 pb-2 border-b border-gray-100">
+                        <div className="p-1 bg-green-50 rounded-lg">
+                          <Package className="w-4 h-4 text-green-600" />
                         </div>
-                        <h3 className="text-lg font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Product Details</h3>
+                        <h3 className="text-base font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Product Details</h3>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                         <div>
                           <p className="text-xs text-gray-500">Compound</p>
                           <p className="text-sm font-medium">{selectedProject.compound || 'Not specified'}</p>
@@ -360,14 +456,14 @@ const ProjectData: React.FC = () => {
                     </div>
 
                     {/* Study Information Section */}
-                    <div className="space-y-4">
-                      <div className="flex items-center space-x-3 pb-4 border-b border-gray-100">
-                        <div className="p-2 bg-purple-50 rounded-lg">
-                          <FileText className="w-5 h-5 text-purple-600" />
+                    <div className="space-y-2">
+                      <div className="flex items-center space-x-2 pb-2 border-b border-gray-100">
+                        <div className="p-1 bg-purple-50 rounded-lg">
+                          <FileText className="w-4 h-4 text-purple-600" />
                         </div>
-                        <h3 className="text-lg font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Study Information</h3>
+                        <h3 className="text-base font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Study Information</h3>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                         <div>
                           <p className="text-xs text-gray-500">Protocol</p>
                           <p className="text-sm font-medium">{selectedProject.protocol || 'Not specified'}</p>
@@ -378,7 +474,7 @@ const ProjectData: React.FC = () => {
                         </div>
                         <div>
                           <p className="text-xs text-gray-500">Example Container Number</p>
-                          <p className="text-sm font-medium font-mono bg-gray-50 px-2 py-1 rounded border">
+                          <p className="text-sm font-medium">
                             {selectedProject.exampleContainerNumber || 'Not provided'}
                           </p>
                         </div>
@@ -392,22 +488,22 @@ const ProjectData: React.FC = () => {
                     </div>
 
                     {/* Timeline Section */}
-                    <div className="space-y-4">
-                      <div className="flex items-center space-x-3 pb-4 border-b border-gray-100">
-                        <div className="p-2 bg-orange-50 rounded-lg">
-                          <Clock className="w-5 h-5 text-orange-600" />
+                    <div className="space-y-2">
+                      <div className="flex items-center space-x-2 pb-2 border-b border-gray-100">
+                        <div className="p-1 bg-orange-50 rounded-lg">
+                          <Clock className="w-4 h-4 text-orange-600" />
                         </div>
-                        <h3 className="text-lg font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Timeline</h3>
+                        <h3 className="text-base font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Timeline</h3>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="flex items-center space-x-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="flex items-center space-x-2">
                           <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                           <div>
                             <p className="text-sm font-medium">Created</p>
                             <p className="text-xs text-gray-500">{formatDateTime(selectedProject.createdAt)}</p>
                           </div>
                         </div>
-                        <div className="flex items-center space-x-3">
+                        <div className="flex items-center space-x-2">
                           <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
                           <div>
                             <p className="text-sm font-medium">Last Updated</p>
@@ -418,64 +514,64 @@ const ProjectData: React.FC = () => {
                     </div>
 
                     {/* Processing Status Section */}
-                    <div className="space-y-4">
-                      <div className="flex items-center space-x-3 pb-4 border-b border-gray-100">
-                        <div className="p-2 bg-indigo-50 rounded-lg">
-                          <BarChart3 className="w-5 h-5 text-indigo-600" />
+                    <div className="space-y-2">
+                      <div className="flex items-center space-x-2 pb-2 border-b border-gray-100">
+                        <div className="p-1 bg-indigo-50 rounded-lg">
+                          <BarChart3 className="w-4 h-4 text-indigo-600" />
                         </div>
-                        <h3 className="text-lg font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Processing Status</h3>
+                        <h3 className="text-base font-semibold text-slate-900" style={{ fontFamily: 'Georgia, serif' }}>Processing Status</h3>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                         {/* Master Data Status */}
                         <div className="text-center">
-                          <div className={`w-16 h-16 mx-auto rounded-full flex items-center justify-center mb-3 ${
+                          <div className={`w-12 h-12 mx-auto rounded-full flex items-center justify-center mb-2 ${
                             selectedProject.masterDataProcessed
                               ? 'bg-green-100 text-green-600'
                               : 'bg-gray-100 text-gray-400'
                           }`}>
                             {selectedProject.masterDataProcessed ? (
-                              <CheckCircle className="w-8 h-8" />
+                              <CheckCircle className="w-6 h-6" />
                             ) : (
-                              <AlertCircle className="w-8 h-8" />
+                              <AlertCircle className="w-6 h-6" />
                             )}
                           </div>
-                          <h4 className="font-semibold text-gray-900 mb-1">Master Data</h4>
-                          <p className={`text-sm ${
+                          <h4 className="text-sm font-semibold text-gray-900 mb-1">Master Data</h4>
+                          <p className={`text-xs ${
                             selectedProject.masterDataProcessed ? 'text-green-600' : 'text-gray-500'
                           }`}>
                             {selectedProject.masterDataProcessed ? 'Processed' : 'Pending'}
                           </p>
-                          <p className="text-xs text-gray-500 mt-1">
+                          <p className="text-xs text-gray-500">
                             Count: {selectedProject.masterDataCount}
                           </p>
                         </div>
 
                         {/* Images Status */}
                         <div className="text-center">
-                          <div className="w-16 h-16 mx-auto rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mb-3">
-                            <FileText className="w-8 h-8" />
+                          <div className="w-12 h-12 mx-auto rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mb-2">
+                            <FileText className="w-6 h-6" />
                           </div>
-                          <h4 className="font-semibold text-gray-900 mb-1">Images</h4>
-                          <p className="text-sm text-blue-600">
+                          <h4 className="text-sm font-semibold text-gray-900 mb-1">Images</h4>
+                          <p className="text-xs text-blue-600">
                             {selectedProject.processedImages} / {selectedProject.totalImages}
                           </p>
-                          <p className="text-xs text-gray-500 mt-1">
+                          <p className="text-xs text-gray-500">
                             Failed: {selectedProject.failedImages}
                           </p>
                         </div>
 
                         {/* Processing Progress */}
                         <div className="text-center">
-                          <div className="w-16 h-16 mx-auto rounded-full bg-purple-100 text-purple-600 flex items-center justify-center mb-3">
-                            <BarChart3 className="w-8 h-8" />
+                          <div className="w-12 h-12 mx-auto rounded-full bg-purple-100 text-purple-600 flex items-center justify-center mb-2">
+                            <BarChart3 className="w-6 h-6" />
                           </div>
-                          <h4 className="font-semibold text-gray-900 mb-1">Processing</h4>
-                          <p className="text-sm text-purple-600">
+                          <h4 className="text-sm font-semibold text-gray-900 mb-1">Processing</h4>
+                          <p className="text-xs text-purple-600">
                             {selectedProject.processingProgress.toFixed(1)}%
                           </p>
-                          <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
+                          <div className="w-full bg-gray-200 rounded-full h-1 mt-1">
                             <div
-                              className="bg-purple-600 h-2 rounded-full transition-all duration-300"
+                              className="bg-purple-600 h-1 rounded-full transition-all duration-300"
                               style={{ width: `${selectedProject.processingProgress}%` }}
                             ></div>
                           </div>
@@ -483,14 +579,14 @@ const ProjectData: React.FC = () => {
 
                         {/* Master Data Progress */}
                         <div className="text-center">
-                          <div className="w-16 h-16 mx-auto rounded-full bg-orange-100 text-orange-600 flex items-center justify-center mb-3">
-                            <Database className="w-8 h-8" />
+                          <div className="w-12 h-12 mx-auto rounded-full bg-orange-100 text-orange-600 flex items-center justify-center mb-2">
+                            <Database className="w-6 h-6" />
                           </div>
-                          <h4 className="font-semibold text-gray-900 mb-1">Data Progress</h4>
-                          <p className="text-sm text-orange-600">
+                          <h4 className="text-sm font-semibold text-gray-900 mb-1">Data Progress</h4>
+                          <p className="text-xs text-orange-600">
                             {selectedProject.masterDataProgress.toFixed(1)}%
                           </p>
-                          <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
+                          <div className="w-full bg-gray-200 rounded-full h-1 mt-1">
                             <div
                               className="bg-orange-600 h-2 rounded-full transition-all duration-300"
                               style={{ width: `${selectedProject.masterDataProgress}%` }}
@@ -516,44 +612,60 @@ const ProjectData: React.FC = () => {
                     ) : projectViewData ? (
                       <div className="space-y-6">
                         {/* Project Data Header */}
-                        <div className="bg-z-pale-green p-4 rounded-lg">
-                          <div className="flex items-center space-x-2 mb-4">
+                        <div className="bg-z-pale-green p-3 rounded-lg">
+                          <div className="flex items-center space-x-2 mb-3">
                             <BarChart3 className="w-5 h-5 text-gray-700" />
                             <h3 className="text-lg font-semibold text-gray-900" style={{ fontFamily: 'Georgia, serif' }}>
                               IPTER - Uploaded Data View
                             </h3>
                           </div>
-                          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                            <div className="bg-white p-4 rounded-lg shadow-sm">
-                              <div className="flex items-center space-x-3">
-                                <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                                  <Database className="w-5 h-5 text-blue-600" />
+                          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                            <div className="bg-z-ivory p-3 rounded-lg shadow-sm border border-gray-200">
+                              <div className="flex items-center space-x-2">
+                                <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
+                                  <Database className="w-4 h-4 text-green-600" />
                                 </div>
                                 <div>
-                                  <p className="text-2xl font-bold text-gray-900">{projectViewData.masterData?.length || 0}</p>
-                                  <p className="text-sm text-gray-600">Master Data</p>
+                                  <p className="text-lg font-bold text-gray-900">{projectViewData.masterData?.length || 0}</p>
+                                  <p className="text-xs text-gray-600">Master Data</p>
                                 </div>
                               </div>
                             </div>
-                            <div className="bg-white p-4 rounded-lg shadow-sm">
-                              <div className="flex items-center space-x-3">
-                                <div className="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center">
-                                  <CheckCircle className="w-5 h-5 text-green-600" />
+                            <div className="bg-z-ivory p-3 rounded-lg shadow-sm border border-gray-200">
+                              <div className="flex items-center space-x-2">
+                                <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
+                                  <CheckCircle className="w-4 h-4 text-green-600" />
                                 </div>
                                 <div>
-                                  <p className="text-2xl font-bold text-gray-900">{projectViewData.summary?.matchedSerialNos || 0}</p>
-                                  <p className="text-sm text-gray-600">Matched</p>
+                                  <p className="text-lg font-bold text-gray-900">{projectViewData.summary?.matchedSerialNos || 0}</p>
+                                  <p className="text-xs text-gray-600">Matched</p>
                                 </div>
                               </div>
                             </div>
-                            <div className="bg-white p-4 rounded-lg shadow-sm">
-                              <div className="flex items-center space-x-3">
-                                <div className="w-10 h-10 bg-yellow-100 rounded-lg flex items-center justify-center">
-                                  <AlertTriangle className="w-5 h-5 text-yellow-600" />
+                            <div className="bg-z-ivory p-3 rounded-lg shadow-sm border border-gray-200">
+                              <div className="flex items-center space-x-2">
+                                <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center">
+                                  <AlertTriangle className="w-4 h-4 text-orange-600" />
                                 </div>
                                 <div>
-                                  <p className="text-2xl font-bold text-gray-900">{projectViewData.summary?.unmatchedSerialNos || 0}</p>
-                                  <p className="text-sm text-gray-600">Unmatched</p>
+                                  <p className="text-lg font-bold text-gray-900">{projectViewData.summary?.unmatchedSerialNos || 0}</p>
+                                  <p className="text-xs text-gray-600">Unmatched</p>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="bg-z-ivory p-3 rounded-lg shadow-sm border border-gray-200">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center space-x-2">
+                                  <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
+                                    <BarChart3 className="w-4 h-4 text-purple-600" />
+                                  </div>
+                                  <div>
+                                    <p className="text-xs text-gray-600">Completion</p>
+                                    <p className="text-lg font-bold text-gray-900">{completionPct.toFixed(1)}%</p>
+                                  </div>
+                                </div>
+                                <div>
+                                  {getStatusBadge(effectiveStatus)}
                                 </div>
                               </div>
                             </div>
@@ -562,9 +674,9 @@ const ProjectData: React.FC = () => {
 
                         {/* Modern Verification Dashboard */}
                         {projectViewData.masterData && projectViewData.masterData.length > 0 && (
-                          <div className="space-y-6">
+                          <div className="space-y-4">
                             {/* Compact Image Overview */}
-                            <Card className="bg-white shadow-lg border border-gray-200 rounded-xl">
+                            <Card className="bg-z-light-green shadow-lg border border-gray-200 rounded-xl">
                               <CardHeader className="border-b border-gray-200 bg-z-pale-green">
                                 <CardTitle className="text-lg font-semibold text-gray-900 flex items-center space-x-2">
                                   <ImageIcon className="w-5 h-5 text-gray-700" />
@@ -574,8 +686,8 @@ const ProjectData: React.FC = () => {
                                   </Badge>
                                 </CardTitle>
                               </CardHeader>
-                              <CardContent className="p-4">
-                                <div className="space-y-3">
+                              <CardContent className="p-4 bg-z-light-green">
+                                <div className="space-y-2">
                                   {projectViewData.images && projectViewData.images.map((image, index) => {
                                     const matchedCount = image.extractedContainers.filter(serial =>
                                       projectViewData.masterData.includes(serial)
@@ -587,7 +699,7 @@ const ProjectData: React.FC = () => {
                                     const verificationRate = image.extractedContainers.length > 0 ? Math.round((matchedCount / image.extractedContainers.length) * 100) : 0;
 
                                     return (
-                                      <div key={image.imageId} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
+                                      <div key={image.imageId} className="flex items-center justify-between p-3 bg-z-ivory rounded-lg hover:bg-z-sky/20 transition-colors border border-gray-200">
                                         {/* Left side - Image info */}
                                         <div className="flex items-center space-x-4">
                                           <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
@@ -644,26 +756,11 @@ const ProjectData: React.FC = () => {
                                                 <div className="space-y-4">
                                                   <h3 className="text-lg font-semibold text-gray-900">Image Preview</h3>
                                                   <div className="relative bg-gray-100 rounded-lg overflow-hidden h-96">
-                                                    {image.imageUrl ? (
-                                                      <img
-                                                        src={`http://localhost:8080${image.imageUrl}`}
-                                                        alt={image.imageName}
-                                                        className="w-full h-full object-contain"
-                                                        onError={(e) => {
-                                                          e.currentTarget.style.display = 'none';
-                                                          const nextElement = e.currentTarget.nextElementSibling as HTMLElement;
-                                                          if (nextElement) {
-                                                            nextElement.style.display = 'flex';
-                                                          }
-                                                        }}
-                                                      />
-                                                    ) : null}
-                                                    <div className="w-full h-full flex items-center justify-center text-gray-400" style={{ display: image.imageUrl ? 'none' : 'flex' }}>
-                                                      <div className="text-center">
-                                                        <ImageIcon className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                                                        <p className="text-sm">No preview available</p>
-                                                      </div>
-                                                    </div>
+                                                    <ImageWithAuth
+                                                      imageId={image.imageId}
+                                                      imageName={image.imageName}
+                                                      className="w-full h-full object-contain"
+                                                    />
                                                   </div>
 
 
@@ -764,7 +861,7 @@ const ProjectData: React.FC = () => {
                             </Card>
 
                             {/* Creative Master Data Verification Layout */}
-                            <Card className="bg-white shadow-xl border border-gray-200 rounded-2xl overflow-hidden">
+                            <Card className="bg-z-light-green shadow-xl border border-gray-200 rounded-2xl overflow-hidden">
                               <CardHeader className="border-b border-gray-200 bg-gradient-to-r from-z-pale-green to-z-light-green">
                                 <CardTitle className="text-xl font-bold text-gray-900 flex items-center space-x-3">
                                   <div className="w-10 h-10 bg-white/80 rounded-xl flex items-center justify-center shadow-sm">
@@ -870,39 +967,36 @@ const ProjectData: React.FC = () => {
                                   const unverifiedCount = verificationMatrix.filter(item => item.status === 'unverified').length;
 
                                   return (
-                                    <div className="space-y-8">
+                                    <div className="space-y-4">
                                       {/* Summary Stats */}
-                                      <div className="grid grid-cols-3 gap-4">
-                                        <div className="text-center p-4 bg-z-light-green rounded-lg border border-gray-200">
-                                          <div className="text-2xl font-bold text-green-600 mb-1">{verifiedCount}</div>
-                                          <div className="text-sm font-medium text-gray-700">Verified</div>
+                                      <div className="grid grid-cols-3 gap-3">
+                                        <div className="text-center p-3 bg-z-ivory rounded-lg border border-gray-200">
+                                          <div className="text-xl font-bold text-green-600 mb-1">{verifiedCount}</div>
+                                          <div className="text-xs font-medium text-gray-700">Verified</div>
                                         </div>
-                                        <div className="text-center p-4 bg-z-light-green rounded-lg border border-gray-200">
-                                          <div className="text-2xl font-bold text-blue-600 mb-1">{masterData.length}</div>
-                                          <div className="text-sm font-medium text-gray-700">Total Serials</div>
+                                        <div className="text-center p-3 bg-z-ivory rounded-lg border border-gray-200">
+                                          <div className="text-xl font-bold text-blue-600 mb-1">{masterData.length}</div>
+                                          <div className="text-xs font-medium text-gray-700">Total Serials</div>
                                         </div>
-                                        <div className="text-center p-4 bg-z-light-green rounded-lg border border-gray-200">
-                                          <div className="text-2xl font-bold text-orange-600 mb-1">{unverifiedCount}</div>
-                                          <div className="text-sm font-medium text-gray-700">Unverified</div>
+                                        <div className="text-center p-3 bg-z-ivory rounded-lg border border-gray-200">
+                                          <div className="text-xl font-bold text-orange-600 mb-1">{unverifiedCount}</div>
+                                          <div className="text-xs font-medium text-gray-700">Unverified</div>
                                         </div>
                                       </div>
 
                                       {/* Matrix Header */}
-                                      <div className="bg-z-pale-green rounded-lg p-4 border border-gray-200">
+                                      <div className="bg-white rounded-lg p-3 border border-gray-200 shadow-sm">
                                         <div className="grid gap-3" style={{ gridTemplateColumns: `160px repeat(${images.length}, 1fr)` }}>
                                           {/* Header Row */}
-                                          <div className="font-semibold text-gray-900 text-sm flex items-center bg-z-light-green rounded-lg p-2">
+                                          <div className="font-semibold text-gray-900 text-sm flex items-center bg-z-pale-green rounded-lg p-3 border border-gray-200">
                                             <Hash className="w-4 h-4 mr-2 text-gray-600" />
                                             Master Data
                                           </div>
-                                          {images.map((image, idx) => (
+                                          {images.map((image) => (
                                             <div key={image.imageId} className="text-center">
-                                              <div className="bg-z-light-green rounded-lg p-2 shadow-sm border border-gray-200">
-                                                <div className="w-6 h-6 bg-blue-100 rounded-lg flex items-center justify-center mx-auto mb-1">
-                                                  <span className="text-xs font-bold text-blue-600">{idx + 1}</span>
-                                                </div>
+                                              <div className="bg-z-pale-green rounded-lg p-3 shadow-sm border border-gray-200">
                                                 <div className="font-medium text-gray-900 text-xs truncate" title={image.imageName}>
-                                                  {image.imageName.length > 12 ? `${image.imageName.substring(0, 12)}...` : image.imageName}
+                                                  {image.imageName.length > 15 ? `${image.imageName.substring(0, 15)}...` : image.imageName}
                                                 </div>
                                                 <div className="text-xs text-gray-500 mt-1">
                                                   {new Date(image.uploadedAt).toLocaleDateString()}
@@ -915,8 +1009,8 @@ const ProjectData: React.FC = () => {
 
                                       {/* Matrix Content */}
                                       <div className="space-y-2">
-                                        {verificationMatrix.map((item, rowIndex) => (
-                                          <div key={item.serial} className="bg-z-light-green rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
+                                        {verificationMatrix.map((item) => (
+                                          <div key={item.serial} className="bg-white rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
                                             <div className="grid gap-3 p-3" style={{ gridTemplateColumns: `160px repeat(${images.length}, 1fr)` }}>
                                               {/* Serial Number Column */}
                                               <div className="flex items-center space-x-2">
@@ -944,7 +1038,7 @@ const ProjectData: React.FC = () => {
                                               </div>
 
                                               {/* Image Verification Columns */}
-                                              {item.verifications.map((verification, colIndex) => (
+                                              {item.verifications.map((verification) => (
                                                 <div key={verification.imageId} className="flex items-center justify-center">
                                                   {verification.isVerified ? (
                                                     <div className={`w-full h-10 rounded-lg border flex items-center justify-center transition-all duration-200 hover:scale-105 cursor-pointer ${
@@ -954,10 +1048,12 @@ const ProjectData: React.FC = () => {
                                                           ? 'border-orange-400 bg-orange-50 hover:border-orange-500'
                                                           : 'border-red-400 bg-red-50 hover:border-red-500'
                                                     }`}>
-                                                      <CheckCircle className={`w-4 h-4 ${
-                                                        verification.confidence >= 90 ? 'text-green-600' :
-                                                        verification.confidence >= 80 ? 'text-orange-500' : 'text-red-600'
-                                                      }`} />
+                                                      <span className={`font-mono text-xs font-semibold ${
+                                                        verification.confidence >= 90 ? 'text-green-700' :
+                                                        verification.confidence >= 80 ? 'text-orange-700' : 'text-red-700'
+                                                      }`}>
+                                                        {item.serial}
+                                                      </span>
                                                     </div>
                                                   ) : (
                                                     <div className="w-full h-10 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center">
