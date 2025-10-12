@@ -1,7 +1,8 @@
 package com.ipter.dto;
 
+import com.ipter.validation.PasswordComplexity;
+
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 
 /**
  * DTO for password change requests
@@ -12,7 +13,7 @@ public class ChangePasswordRequest {
     private String currentPassword;
     
     @NotBlank(message = "New password is required")
-    @Size(min = 6, message = "Password must be at least 6 characters")
+    @PasswordComplexity
     private String newPassword;
     
     @NotBlank(message = "Password confirmation is required")

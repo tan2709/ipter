@@ -40,6 +40,9 @@ public class UserManagementService {
     @Autowired
     private SessionManagementService sessionManagementService;
 
+    @Autowired
+    private PasswordHistoryService passwordHistoryService;
+
 
 
     /**
@@ -72,7 +75,11 @@ public class UserManagementService {
         user.setUsername(request.getUsername());
         user.setLoginId(request.getLoginId());
         user.setEmail(request.getEmail());
-        user.setPassword(passwordEncoder.encode(request.getPassword()));
+
+        // Encode password
+        String encodedPassword = passwordEncoder.encode(request.getPassword());
+        user.setPassword(encodedPassword);
+
         user.setRole(request.getRole() != null ? request.getRole() : UserRole.USER);
         user.setOrganization(request.getOrganization());
         user.setDesignation(request.getDesignation());
@@ -86,6 +93,9 @@ public class UserManagementService {
         user.setUpdatedAt(LocalDateTime.now());
 
         User savedUser = userRepository.save(user);
+
+        // Add initial password to history
+        passwordHistoryService.addPasswordToHistory(savedUser.getId(), encodedPassword);
 
         return new UserResponse(savedUser);
     }
@@ -217,7 +227,18 @@ public class UserManagementService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new Exception("User not found"));
 
-        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        // Check if new password was used in the last 12 passwords
+        if (passwordHistoryService.isPasswordReused(userId, request.getNewPassword())) {
+            throw new Exception("Password cannot be the same as any of the last 12 passwords");
+        }
+
+        // Encode the new password
+        String encodedPassword = passwordEncoder.encode(request.getNewPassword());
+
+        // Add current password to history before updating
+        passwordHistoryService.addPasswordToHistory(userId, user.getPassword());
+
+        user.setPassword(encodedPassword);
         user.setMustChangePassword(request.isForcePasswordChange());
         user.setFailedLoginAttempts(0); // Reset failed attempts
         user.setUpdatedAt(LocalDateTime.now());

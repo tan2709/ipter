@@ -4,7 +4,6 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -12,12 +11,12 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.ipter.dto.ChangePasswordRequest;
 import com.ipter.dto.LoginRequest;
 import com.ipter.dto.LoginResponse;
 import com.ipter.dto.RegisterRequest;
-
 import com.ipter.model.User;
 import com.ipter.model.UserRole;
 import com.ipter.repository.UserRepository;
@@ -38,6 +37,9 @@ public class AuthService {
 
     @Autowired
     private AuthenticationManager authenticationManager;
+
+    @Autowired
+    private PasswordHistoryService passwordHistoryService;
 
     @Autowired
     private JwtUtil jwtUtil;
@@ -68,13 +70,22 @@ public class AuthService {
         user.setUsername(request.getUsername());
         user.setLoginId(request.getUsername()); // Use username as loginId for registration
         user.setEmail(request.getEmail());
-        user.setPassword(passwordEncoder.encode(request.getPassword()));
+
+        // Encode password
+        String encodedPassword = passwordEncoder.encode(request.getPassword());
+        user.setPassword(encodedPassword);
+
         user.setRole(request.getRole() != null ? request.getRole() : UserRole.USER);
         user.setActive(true);
         user.setCreatedAt(LocalDateTime.now());
         user.setUpdatedAt(LocalDateTime.now());
 
-        return userRepository.save(user);
+        User savedUser = userRepository.save(user);
+
+        // Add initial password to history
+        passwordHistoryService.addPasswordToHistory(savedUser.getId(), encodedPassword);
+
+        return savedUser;
     }
 
     /**
@@ -264,8 +275,19 @@ public class AuthService {
             throw new Exception("Current password is incorrect");
         }
 
+        // Check if new password was used in the last 12 passwords
+        if (passwordHistoryService.isPasswordReused(user.getId(), request.getNewPassword())) {
+            throw new Exception("Password cannot be the same as any of your last 12 passwords");
+        }
+
+        // Encode the new password
+        String encodedPassword = passwordEncoder.encode(request.getNewPassword());
+
+        // Add current password to history before updating
+        passwordHistoryService.addPasswordToHistory(user.getId(), user.getPassword());
+
         // Update password
-        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setPassword(encodedPassword);
         user.setMustChangePassword(false); // Clear force change flag
         user.setUpdatedAt(LocalDateTime.now());
 
