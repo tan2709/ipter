@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotBlank;
  */
 public class LoginRequest {
     
-    @NotBlank(message = "Username is required")
+    @NotBlank(message = "Login ID is required")
     private String username;
     
     @NotBlank(message = "Password is required")

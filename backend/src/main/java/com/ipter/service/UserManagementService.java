@@ -67,10 +67,6 @@ public class UserManagementService {
             throw new Exception("Login ID already exists");
         }
 
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new Exception("Email already exists");
-        }
-
         // Create new user
         User user = new User();
         user.setUsername(request.getUsername());
@@ -90,8 +86,6 @@ public class UserManagementService {
         user.setUpdatedAt(LocalDateTime.now());
 
         User savedUser = userRepository.save(user);
-
-        // Audit logging will be handled by frontend
 
         return new UserResponse(savedUser);
     }
@@ -294,10 +288,19 @@ public class UserManagementService {
     }
 
     /**
+     * Find user by loginId (for internal use)
+     */
+    @Transactional(readOnly = true)
+    public User findByLoginId(String loginId) throws Exception {
+        return userRepository.findByLoginId(loginId)
+                .orElseThrow(() -> new Exception("User not found with loginId: " + loginId));
+    }
+
+    /**
      * Check if user can create projects
      */
-    public boolean canCreateProjects(String username) {
-        Optional<User> userOpt = userRepository.findByUsername(username);
+    public boolean canCreateProjects(String loginId) {
+        Optional<User> userOpt = userRepository.findByLoginId(loginId);
         if (userOpt.isEmpty()) {
             return false;
         }
@@ -309,8 +312,8 @@ public class UserManagementService {
     /**
      * Check if user can view audit trail
      */
-    public boolean canViewAuditTrail(String username) {
-        Optional<User> userOpt = userRepository.findByUsername(username);
+    public boolean canViewAuditTrail(String loginId) {
+        Optional<User> userOpt = userRepository.findByLoginId(loginId);
         if (userOpt.isEmpty()) {
             return false;
         }
@@ -322,8 +325,8 @@ public class UserManagementService {
     /**
      * Check if user can view reports
      */
-    public boolean canViewReports(String username) {
-        Optional<User> userOpt = userRepository.findByUsername(username);
+    public boolean canViewReports(String loginId) {
+        Optional<User> userOpt = userRepository.findByLoginId(loginId);
         if (userOpt.isEmpty()) {
             return false;
         }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -25,9 +25,16 @@ import {
   AlertTriangle,
   Copy,
   XCircle,
-  X
+  X,
+  Plus,
+  Edit,
+  Trash2,
+  Save,
+  Settings,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
-import { projectAPI, ProjectResponse, ProjectStatus, MasterDataResponse, VerificationStatusResponse, ProjectViewDataResponse } from '../services/api';
+import { projectAPI, ProjectResponse, ProjectStatus, MasterDataResponse, VerificationStatusResponse, ProjectViewDataResponse, CreateMasterDataRequest, UpdateMasterDataRequest, MasterDataListResponse } from '../services/api';
 import { AuditLogger } from '../utils/auditLogger';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -52,6 +59,20 @@ const ProjectData: React.FC = () => {
   // Filter and search states for verification matrix
   const [matrixSearchTerm, setMatrixSearchTerm] = useState('');
   const [matrixStatusFilter, setMatrixStatusFilter] = useState<'all' | 'verified' | 'unverified'>('all');
+
+  // Horizontal scrolling state for verification matrix
+  const [matrixScrollPosition, setMatrixScrollPosition] = useState(0);
+  const [showLeftArrow, setShowLeftArrow] = useState(false);
+  const [showRightArrow, setShowRightArrow] = useState(false);
+
+  // Master list management states
+  const [masterDataList, setMasterDataList] = useState<MasterDataResponse[]>([]);
+  const [isAddingSerial, setIsAddingSerial] = useState(false);
+  const [newSerial, setNewSerial] = useState('');
+  const [editingSerial, setEditingSerial] = useState<string | null>(null);
+  const [editSerialValue, setEditSerialValue] = useState('');
+  const [deleteConfirmSerial, setDeleteConfirmSerial] = useState<string | null>(null);
+  const [isLoadingMasterData, setIsLoadingMasterData] = useState(false);
 
   // Function to fetch image with authentication and create blob URL
   const fetchImageBlob = useCallback(async (imageId: string): Promise<string | null> => {
@@ -80,6 +101,198 @@ const ProjectData: React.FC = () => {
       imageBlobUrls.forEach(url => URL.revokeObjectURL(url));
     };
   }, [imageBlobUrls]);
+
+
+
+  // Load master data when project is selected
+  const loadMasterData = useCallback(async (projectId: string) => {
+    try {
+      setIsLoadingMasterData(true);
+      const response = await projectAPI.getMasterData(projectId, 0, 1000); // Load all master data
+      setMasterDataList(response.data);
+    } catch (error: any) {
+      console.error('Error loading master data:', error);
+      showToast('Failed to load master data', 'error');
+    } finally {
+      setIsLoadingMasterData(false);
+    }
+  }, [showToast]);
+
+  // Master list management functions with CRUD operations
+  const handleAddSerial = async () => {
+    if (!selectedProject || !newSerial.trim()) return;
+
+    // Check if serial already exists
+    const existingSerial = masterDataList.find(item => item.container_number === newSerial.trim());
+    if (existingSerial) {
+      showToast('Serial already exists in master list', 'error');
+      return;
+    }
+
+    try {
+      const request: CreateMasterDataRequest = {
+        project_id: selectedProject.id,
+        container_number: newSerial.trim(),
+        is_validated: true
+      };
+
+      const newMasterData = await projectAPI.createMasterData(request);
+      setMasterDataList(prev => [...prev, newMasterData]);
+      setNewSerial('');
+      setIsAddingSerial(false);
+      showToast(`Serial "${newSerial.trim()}" added to master list`, 'success');
+
+      // Log the action
+      if (user?.username) {
+        AuditLogger.logButtonClick(user.username, 'Add Master Serial', 'Project Data');
+      }
+    } catch (error: any) {
+      console.error('Error adding serial:', error);
+      showToast('Failed to add serial to master list', 'error');
+    }
+  };
+
+  const handleEditSerial = async (oldSerial: string) => {
+    if (!editSerialValue.trim() || editSerialValue.trim() === oldSerial) return;
+
+    // Check if new serial already exists
+    const existingSerial = masterDataList.find(item =>
+      item.container_number === editSerialValue.trim() && item.container_number !== oldSerial
+    );
+    if (existingSerial) {
+      showToast('Serial already exists in master list', 'error');
+      return;
+    }
+
+    try {
+      const masterDataItem = masterDataList.find(item => item.container_number === oldSerial);
+      if (!masterDataItem) return;
+
+      const request: UpdateMasterDataRequest = {
+        container_number: editSerialValue.trim()
+      };
+
+      const updatedMasterData = await projectAPI.updateMasterData(masterDataItem.id, request);
+      setMasterDataList(prev => prev.map(item =>
+        item.id === masterDataItem.id ? updatedMasterData : item
+      ));
+      setEditingSerial(null);
+      setEditSerialValue('');
+      showToast(`Serial updated from "${oldSerial}" to "${editSerialValue.trim()}"`, 'success');
+
+      // Log the action
+      if (user?.username) {
+        AuditLogger.logButtonClick(user.username, 'Edit Master Serial', 'Project Data');
+      }
+    } catch (error: any) {
+      console.error('Error updating serial:', error);
+      showToast('Failed to update serial', 'error');
+    }
+  };
+
+  const handleDeleteSerial = async (serial: string) => {
+    try {
+      const masterDataItem = masterDataList.find(item => item.container_number === serial);
+      if (!masterDataItem) return;
+
+      await projectAPI.deleteMasterData(masterDataItem.id);
+      setMasterDataList(prev => prev.filter(item => item.id !== masterDataItem.id));
+      setDeleteConfirmSerial(null);
+      showToast(`Serial "${serial}" removed from master list`, 'success');
+
+      // Log the action
+      if (user?.username) {
+        AuditLogger.logButtonClick(user.username, 'Delete Master Serial', 'Project Data');
+      }
+    } catch (error: any) {
+      console.error('Error deleting serial:', error);
+      showToast('Failed to delete serial', 'error');
+    }
+  };
+
+  const startEdit = (serial: string) => {
+    setEditingSerial(serial);
+    setEditSerialValue(serial);
+  };
+
+  const cancelEdit = () => {
+    setEditingSerial(null);
+    setEditSerialValue('');
+  };
+
+  // Horizontal scroll handlers for verification matrix with synchronization
+  const handleMatrixScroll = (direction: 'left' | 'right') => {
+    const headerContainer = document.getElementById('matrix-header-scroll');
+    const dataContainers = document.querySelectorAll('.matrix-data-scroll');
+
+    if (headerContainer) {
+      const scrollAmount = 220; // Scroll by 2 columns (110px each)
+      const newScrollPosition = direction === 'left'
+        ? Math.max(0, matrixScrollPosition - scrollAmount)
+        : matrixScrollPosition + scrollAmount;
+
+      // Scroll header container
+      headerContainer.scrollTo({
+        left: newScrollPosition,
+        behavior: 'smooth'
+      });
+
+      // Scroll all data containers
+      dataContainers.forEach(container => {
+        (container as HTMLElement).scrollTo({
+          left: newScrollPosition,
+          behavior: 'smooth'
+        });
+      });
+
+      setMatrixScrollPosition(newScrollPosition);
+    }
+  };
+
+  // Synchronized scroll handler with performance optimization
+  const handleSynchronizedScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const scrollLeft = target.scrollLeft;
+
+    // Update scroll position state immediately for responsive UI
+    setMatrixScrollPosition(scrollLeft);
+
+    // Synchronize all other scroll containers immediately for smooth experience
+    const headerContainer = document.getElementById('matrix-header-scroll');
+    const dataContainers = document.querySelectorAll('.matrix-data-scroll');
+
+    if (headerContainer && headerContainer !== target) {
+      headerContainer.scrollLeft = scrollLeft;
+    }
+
+    dataContainers.forEach(container => {
+      if (container !== target) {
+        (container as HTMLElement).scrollLeft = scrollLeft;
+      }
+    });
+
+    // Update scroll arrows
+    updateScrollArrows();
+  }, []);
+
+  const updateScrollArrows = useCallback(() => {
+    const headerContainer = document.getElementById('matrix-header-scroll');
+    if (headerContainer) {
+      const { scrollLeft, scrollWidth, clientWidth } = headerContainer;
+      setShowLeftArrow(scrollLeft > 0);
+      setShowRightArrow(scrollLeft < scrollWidth - clientWidth - 1);
+      setMatrixScrollPosition(scrollLeft);
+    }
+  }, []);
+
+  // Initialize scroll arrows when project view data changes
+  useEffect(() => {
+    if (projectViewData?.images) {
+      setTimeout(updateScrollArrows, 100); // Small delay to ensure DOM is updated
+    }
+  }, [projectViewData?.images, updateScrollArrows]);
+
+
 
   // Component to display image with authentication
   const ImageWithAuth: React.FC<{ imageId: string; imageName: string; className?: string }> = ({ imageId, imageName, className }) => {
@@ -223,10 +436,12 @@ const ProjectData: React.FC = () => {
       loadProjectDetails(projectId);
       loadVerificationData(projectId);
       loadProjectViewData(projectId);
+      loadMasterData(projectId);
     } else {
       setSelectedProject(null);
       setVerificationData(null);
       setProjectViewData(null);
+      setMasterDataList([]);
     }
   };
 
@@ -274,8 +489,79 @@ const ProjectData: React.FC = () => {
     totalFromPdf > 0 ? Math.round((matchedFromPdf / totalFromPdf) * 10000) / 100 : 0
   );
 
+  // Helper to get container numbers from master data using useMemo for performance
+  const masterList = useMemo(() => {
+    return masterDataList.map(item => item.container_number);
+  }, [masterDataList]);
+
   return (
     <div className="min-h-screen bg-z-ivory">
+      <style dangerouslySetInnerHTML={{
+        __html: `
+          .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+          }
+          .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+          }
+          .w-30 {
+            width: 120px;
+          }
+          .matrix-cell {
+            overflow: hidden;
+          }
+          .matrix-cell.single-image {
+            min-width: auto;
+            max-width: none;
+          }
+          .matrix-header-cell {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            position: relative;
+          }
+          .matrix-header-cell.single-image {
+            min-width: auto;
+            max-width: none;
+          }
+          .matrix-header-cell:hover .tooltip {
+            visibility: visible;
+            opacity: 1;
+          }
+          .tooltip {
+            visibility: hidden;
+            opacity: 0;
+            position: absolute;
+            z-index: 1000;
+            bottom: 125%;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: #1f2937;
+            color: white;
+            text-align: center;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: normal;
+            white-space: nowrap;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            transition: opacity 0.2s, visibility 0.2s;
+            max-width: 200px;
+            word-break: break-all;
+          }
+          .tooltip::after {
+            content: "";
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            margin-left: -5px;
+            border-width: 5px;
+            border-style: solid;
+            border-color: #1f2937 transparent transparent transparent;
+          }
+        `
+      }} />
       {/* Header Section */}
       <div className="bg-z-pale-green shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-6 py-8">
@@ -286,7 +572,7 @@ const ProjectData: React.FC = () => {
               </div>
               <div>
                 <h1 className="text-3xl font-bold text-gray-900" style={{ fontFamily: 'Georgia, serif' }}>Project Data</h1>
-                <p className="text-gray-600" style={{ fontFamily: 'Verdana, sans-serif' }}>View and analyze pharmaceutical shipment project information</p>
+                {/* <p className="text-gray-600" style={{ fontFamily: 'Verdana, sans-serif' }}>View and analyze pharmaceutical shipment project information</p> */}
               </div>
             </div>
             <Button
@@ -672,8 +958,10 @@ const ProjectData: React.FC = () => {
                           </div>
                         </div>
 
+
+
                         {/* Modern Verification Dashboard */}
-                        {projectViewData.masterData && projectViewData.masterData.length > 0 && (
+                        {masterList.length > 0 && (
                           <div className="space-y-4">
                             {/* Compact Image Overview */}
                             <Card className="bg-z-light-green shadow-lg border border-gray-200 rounded-xl">
@@ -690,33 +978,33 @@ const ProjectData: React.FC = () => {
                                 <div className="space-y-2">
                                   {projectViewData.images && projectViewData.images.map((image, index) => {
                                     const matchedCount = image.extractedContainers.filter(serial =>
-                                      projectViewData.masterData.includes(serial)
+                                      masterList.includes(serial)
                                     ).length;
                                     const unmatchedCount = image.extractedContainers.filter(serial =>
-                                      !projectViewData.masterData.includes(serial)
+                                      !masterList.includes(serial)
                                     ).length;
                                     const avgConfidence = Object.values(image.containerConfidences).reduce((a, b) => a + b, 0) / Object.values(image.containerConfidences).length || 0;
                                     const verificationRate = image.extractedContainers.length > 0 ? Math.round((matchedCount / image.extractedContainers.length) * 100) : 0;
 
                                     return (
-                                      <div key={image.imageId} className="flex items-center justify-between p-3 bg-z-ivory rounded-lg hover:bg-z-sky/20 transition-colors border border-gray-200">
-                                        {/* Left side - Image info */}
-                                        <div className="flex items-center space-x-4">
-                                          <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                                      <div key={image.imageId} className="grid grid-cols-12 gap-4 items-center p-3 bg-z-ivory rounded-lg hover:bg-z-sky/20 transition-colors border border-gray-200">
+                                        {/* Left side - Image info (5 columns) */}
+                                        <div className="col-span-5 flex items-center space-x-3">
+                                          <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0">
                                             <span className="text-sm font-bold text-blue-600">{index + 1}</span>
                                           </div>
-                                          <div>
-                                            <h4 className="font-medium text-gray-900 text-sm truncate max-w-48" title={image.imageName}>
-                                              {image.imageName.length > 30 ? `${image.imageName.substring(0, 30)}...` : image.imageName}
+                                          <div className="min-w-0 flex-1">
+                                            <h4 className="font-medium text-gray-900 text-sm truncate" title={image.imageName}>
+                                              {image.imageName.length > 25 ? `${image.imageName.substring(0, 25)}...` : image.imageName}
                                             </h4>
-                                            <p className="text-xs text-gray-500">
+                                            <p className="text-xs text-gray-500 truncate">
                                               {new Date(image.uploadedAt).toLocaleDateString()} • {image.extractedContainers.length} containers
                                             </p>
                                           </div>
                                         </div>
 
-                                        {/* Middle - Quick stats */}
-                                        <div className="flex items-center space-x-4">
+                                        {/* Middle - Quick stats (4 columns) */}
+                                        <div className="col-span-4 flex items-center justify-center space-x-6">
                                           <div className="text-center">
                                             <p className="text-sm font-bold text-green-600">{matchedCount}</p>
                                             <p className="text-xs text-gray-500">Matched</p>
@@ -725,16 +1013,19 @@ const ProjectData: React.FC = () => {
                                             <p className="text-sm font-bold text-orange-600">{unmatchedCount}</p>
                                             <p className="text-xs text-gray-500">Unmatched</p>
                                           </div>
-                                          <Badge className={`text-xs ${
-                                            avgConfidence >= 90 ? 'bg-green-100 text-green-800' :
-                                            avgConfidence >= 80 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800'
-                                          }`}>
-                                            {Math.round(avgConfidence)}%
-                                          </Badge>
+                                          <div className="text-center">
+                                            <Badge className={`text-xs ${
+                                              avgConfidence >= 90 ? 'bg-green-100 text-green-800' :
+                                              avgConfidence >= 80 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800'
+                                            }`}>
+                                              {Math.round(avgConfidence)}%
+                                            </Badge>
+                                          </div>
                                         </div>
 
-                                        {/* Right side - Action */}
-                                        <Dialog>
+                                        {/* Right side - Action (3 columns) */}
+                                        <div className="col-span-3 flex justify-end">
+                                          <Dialog>
                                           <DialogTrigger asChild>
                                             <Button variant="outline" size="sm" className="flex items-center space-x-2">
                                               <Eye className="w-4 h-4" />
@@ -791,8 +1082,8 @@ const ProjectData: React.FC = () => {
                                                         <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border hover:bg-gray-100 transition-colors">
                                                           <span className="text-sm font-mono font-medium">{container}</span>
                                                           <div className="flex items-center space-x-3">
-                                                            <Badge variant={projectViewData.masterData.includes(container) ? "default" : "destructive"} className="text-xs">
-                                                              {projectViewData.masterData.includes(container) ? "Matched" : "Unmatched"}
+                                                            <Badge variant={masterList.includes(container) ? "default" : "destructive"} className="text-xs">
+                                                              {masterList.includes(container) ? "Matched" : "Unmatched"}
                                                             </Badge>
                                                             <span className={`text-xs font-medium px-2 py-1 rounded ${
                                                               (image.containerConfidences[container] || 0) >= 90 ? 'bg-green-100 text-green-800' :
@@ -844,6 +1135,7 @@ const ProjectData: React.FC = () => {
 
                                           </DialogContent>
                                         </Dialog>
+                                        </div>
                                       </div>
                                     );
                                   })}
@@ -861,16 +1153,26 @@ const ProjectData: React.FC = () => {
                             </Card>
 
                             {/* Creative Master Data Verification Layout */}
-                            <Card className="bg-z-light-green shadow-xl border border-gray-200 rounded-2xl overflow-hidden">
+                            <Card className="bg-z-light-green shadow-xl border border-gray-200 rounded-2xl overflow-hidden relative">
                               <CardHeader className="border-b border-gray-200 bg-gradient-to-r from-z-pale-green to-z-light-green">
-                                <CardTitle className="text-xl font-bold text-gray-900 flex items-center space-x-3">
-                                  <div className="w-10 h-10 bg-white/80 rounded-xl flex items-center justify-center shadow-sm">
-                                    <Database className="w-5 h-5 text-gray-700" />
+                                <CardTitle className="text-xl font-bold text-gray-900 flex items-center justify-between">
+                                  <div className="flex items-center space-x-3">
+                                    <div className="w-10 h-10 bg-white/80 rounded-xl flex items-center justify-center shadow-sm">
+                                      <Database className="w-5 h-5 text-gray-700" />
+                                    </div>
+                                    <span>Master Data Verification Matrix</span>
                                   </div>
-                                  <span>Master Data Verification Matrix</span>
+                                  <Button
+                                    onClick={() => setIsAddingSerial(true)}
+                                    className="bg-z-sky hover:bg-z-sky/80 text-gray-800 border border-gray-300"
+                                    size="sm"
+                                  >
+                                    <Plus className="w-4 h-4 mr-2" />
+                                    Add Serial
+                                  </Button>
                                 </CardTitle>
                                 <CardDescription className="text-sm text-gray-600 mt-2">
-                                  Cross-reference view of serial verification across all uploaded images • {projectViewData.masterData?.length || 0} total serials
+                                  Cross-reference view of serial verification across all uploaded images • {masterList.length} total serials
                                 </CardDescription>
 
                                 {/* Search and Filter Controls */}
@@ -915,12 +1217,54 @@ const ProjectData: React.FC = () => {
                                 </div>
                               </CardHeader>
                               <CardContent className="p-8">
+                                {/* Add New Serial Form */}
+                                {isAddingSerial && (
+                                  <div className="mb-6 p-4 bg-z-ivory rounded-lg border border-gray-200">
+                                    <div className="flex items-center space-x-3">
+                                      <Input
+                                        placeholder="Enter new serial number..."
+                                        value={newSerial}
+                                        onChange={(e) => setNewSerial(e.target.value)}
+                                        onKeyDown={(e) => e.key === 'Enter' && handleAddSerial()}
+                                        className="flex-1"
+                                        autoFocus
+                                      />
+                                      <Button
+                                        onClick={handleAddSerial}
+                                        className="bg-green-600 hover:bg-green-700 text-white"
+                                        size="sm"
+                                      >
+                                        <Save className="w-4 h-4 mr-2" />
+                                        Save
+                                      </Button>
+                                      <Button
+                                        onClick={() => {
+                                          setIsAddingSerial(false);
+                                          setNewSerial('');
+                                        }}
+                                        variant="outline"
+                                        size="sm"
+                                      >
+                                        <X className="w-4 h-4 mr-2" />
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+
                                 {(() => {
-                                  const masterData = projectViewData.masterData || [];
                                   const images = projectViewData.images || [];
 
-                                  // Create verification matrix data
-                                  const allVerificationMatrix = masterData.map((serial: string) => {
+                                  // Dynamic CSS classes based on number of images
+                                  const matrixCellClass = images.length > 10
+                                    ? 'matrix-cell'
+                                    : 'matrix-cell w-full';
+                                  const matrixHeaderCellClass = images.length > 10
+                                    ? 'matrix-header-cell'
+                                    : 'matrix-header-cell w-full';
+
+                                  // Create verification matrix data using managed master list
+                                  const allVerificationMatrix = masterList.map((serial: string) => {
                                     const verifications = images.map(img => {
                                       const isVerified = img.extractedContainers.includes(serial);
                                       return {
@@ -967,101 +1311,229 @@ const ProjectData: React.FC = () => {
                                   const unverifiedCount = verificationMatrix.filter(item => item.status === 'unverified').length;
 
                                   return (
-                                    <div className="space-y-4">
+                                    <div className="space-y-3">
                                       {/* Summary Stats */}
-                                      <div className="grid grid-cols-3 gap-3">
-                                        <div className="text-center p-3 bg-z-ivory rounded-lg border border-gray-200">
-                                          <div className="text-xl font-bold text-green-600 mb-1">{verifiedCount}</div>
+                                      <div className="grid grid-cols-3 gap-2">
+                                        <div className="text-center p-2 bg-z-ivory rounded-lg border border-gray-200">
+                                          <div className="text-lg font-bold text-green-600 mb-1">{verifiedCount}</div>
                                           <div className="text-xs font-medium text-gray-700">Verified</div>
                                         </div>
-                                        <div className="text-center p-3 bg-z-ivory rounded-lg border border-gray-200">
-                                          <div className="text-xl font-bold text-blue-600 mb-1">{masterData.length}</div>
+                                        <div className="text-center p-2 bg-z-ivory rounded-lg border border-gray-200">
+                                          <div className="text-lg font-bold text-blue-600 mb-1">{masterList.length}</div>
                                           <div className="text-xs font-medium text-gray-700">Total Serials</div>
                                         </div>
-                                        <div className="text-center p-3 bg-z-ivory rounded-lg border border-gray-200">
-                                          <div className="text-xl font-bold text-orange-600 mb-1">{unverifiedCount}</div>
+                                        <div className="text-center p-2 bg-z-ivory rounded-lg border border-gray-200">
+                                          <div className="text-lg font-bold text-orange-600 mb-1">{unverifiedCount}</div>
                                           <div className="text-xs font-medium text-gray-700">Unverified</div>
                                         </div>
                                       </div>
 
-                                      {/* Matrix Header */}
-                                      <div className="bg-white rounded-lg p-3 border border-gray-200 shadow-sm">
-                                        <div className="grid gap-3" style={{ gridTemplateColumns: `160px repeat(${images.length}, 1fr)` }}>
-                                          {/* Header Row */}
-                                          <div className="font-semibold text-gray-900 text-sm flex items-center bg-z-pale-green rounded-lg p-3 border border-gray-200">
-                                            <Hash className="w-4 h-4 mr-2 text-gray-600" />
-                                            Master Data
+                                      {/* Matrix Header with Horizontal Scrolling */}
+                                      <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+                                        {/* Navigation arrows for horizontal scrolling */}
+                                        {images.length > 12 && (
+                                          <div className="absolute top-1/2 left-2 z-10 transform -translate-y-1/2">
+                                            <Button
+                                              onClick={() => handleMatrixScroll('left')}
+                                              variant="outline"
+                                              size="sm"
+                                              className={`bg-white/90 shadow-lg ${!showLeftArrow ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                              disabled={!showLeftArrow}
+                                            >
+                                              <ChevronLeft className="w-4 h-4" />
+                                            </Button>
                                           </div>
-                                          {images.map((image) => (
-                                            <div key={image.imageId} className="text-center">
-                                              <div className="bg-z-pale-green rounded-lg p-3 shadow-sm border border-gray-200">
-                                                <div className="font-medium text-gray-900 text-xs truncate" title={image.imageName}>
-                                                  {image.imageName.length > 15 ? `${image.imageName.substring(0, 15)}...` : image.imageName}
-                                                </div>
-                                                <div className="text-xs text-gray-500 mt-1">
-                                                  {new Date(image.uploadedAt).toLocaleDateString()}
-                                                </div>
+                                        )}
+                                        {images.length > 12 && (
+                                          <div className="absolute top-1/2 right-2 z-10 transform -translate-y-1/2">
+                                            <Button
+                                              onClick={() => handleMatrixScroll('right')}
+                                              variant="outline"
+                                              size="sm"
+                                              className={`bg-white/90 shadow-lg ${!showRightArrow ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                              disabled={!showRightArrow}
+                                            >
+                                              <ChevronRight className="w-4 h-4" />
+                                            </Button>
+                                          </div>
+                                        )}
+
+                                        <div
+                                          id="matrix-header-scroll"
+                                          className={`${images.length > 12 ? 'overflow-x-auto scrollbar-hide' : ''}`}
+                                          onScroll={handleSynchronizedScroll}
+                                        >
+                                          <div className="grid gap-0" style={{
+                                            gridTemplateColumns: images.length > 0
+                                              ? images.length === 1
+                                                ? `150px 1fr 80px` // Single image takes full available space
+                                                : images.length <= 10
+                                                  ? `150px repeat(${images.length}, 1fr) 80px` // Images share remaining space equally
+                                                  : images.length <= 12
+                                                    ? `150px repeat(${images.length}, minmax(110px, 1fr)) 80px`
+                                                    : `150px repeat(${images.length}, 110px) 80px` // Fixed width with scroll for many images
+                                              : '150px 1fr 80px', // Fixed: Use proper grid layout for no images state
+                                            minWidth: images.length > 12 ? `${150 + (images.length * 110) + 80}px` : 'auto'
+                                          }}>
+                                            {/* Master Data Header */}
+                                            <div className="bg-z-pale-green border-r border-gray-200 sticky left-0 z-20">
+                                              <div className="font-semibold text-gray-900 text-sm flex items-center p-2 h-12">
+                                                <Hash className="w-4 h-4 mr-2 text-gray-600" />
+                                                Master Data
                                               </div>
                                             </div>
-                                          ))}
+
+                                            {/* Image Headers */}
+                                            {images.length > 0 ? (
+                                              images.map((image) => (
+                                                <div key={image.imageId} className={`bg-z-pale-green border-r border-gray-200 last:border-r-0 ${matrixHeaderCellClass} ${images.length === 1 ? 'single-image' : ''}`}>
+                                                  <div className="p-2 h-12 flex flex-col justify-center text-center w-full relative group">
+                                                    <div className="font-medium text-gray-900 text-xs truncate w-full px-1">
+                                                      {image.imageName}
+                                                    </div>
+                                                    {/* Tooltip */}
+                                                    <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 bg-gray-800 text-white text-xs rounded shadow-lg opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-50 whitespace-nowrap">
+                                                      {image.imageName}
+                                                      <div className="absolute top-full left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800"></div>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              ))
+                                            ) : (
+                                              <div className="bg-z-pale-green p-2 text-center text-gray-500 text-sm h-12 flex items-center justify-center">
+                                                No images uploaded
+                                              </div>
+                                            )}
+
+                                            {/* Actions Header */}
+                                            <div className="bg-z-pale-green border-l border-gray-200 sticky right-0 z-20">
+                                              <div className="flex items-center justify-center p-2 h-12">
+                                                <Settings className="w-4 h-4 text-gray-600" />
+                                              </div>
+                                            </div>
+                                          </div>
                                         </div>
                                       </div>
 
                                       {/* Matrix Content */}
-                                      <div className="space-y-2">
+                                      <div className="space-y-1">
                                         {verificationMatrix.map((item) => (
-                                          <div key={item.serial} className="bg-white rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200">
-                                            <div className="grid gap-3 p-3" style={{ gridTemplateColumns: `160px repeat(${images.length}, 1fr)` }}>
-                                              {/* Serial Number Column */}
-                                              <div className="flex items-center space-x-2">
-                                                <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                                                  item.status === 'verified'
-                                                    ? item.avgConfidence >= 90
-                                                      ? 'bg-green-100 border border-green-300'
-                                                      : item.avgConfidence >= 80
-                                                        ? 'bg-orange-100 border border-orange-300'
-                                                        : 'bg-red-100 border border-red-300'
-                                                    : 'bg-gray-100 border border-gray-300'
-                                                }`}>
-                                                  {item.status === 'verified' ? (
-                                                    <CheckCircle className={`w-4 h-4 ${
-                                                      item.avgConfidence >= 90 ? 'text-green-600' :
-                                                      item.avgConfidence >= 80 ? 'text-orange-500' : 'text-red-600'
-                                                    }`} />
-                                                  ) : (
-                                                    <XCircle className="w-4 h-4 text-gray-500" />
-                                                  )}
+                                          <div key={item.serial} className="bg-white rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200 overflow-hidden">
+                                            <div
+                                              className={`matrix-data-scroll ${images.length > 12 ? 'overflow-x-auto scrollbar-hide' : ''}`}
+                                              onScroll={handleSynchronizedScroll}
+                                            >
+                                              <div className="grid gap-0" style={{
+                                                gridTemplateColumns: images.length > 0
+                                                  ? images.length === 1
+                                                    ? `150px 1fr 80px` // Single image takes full available space
+                                                    : images.length <= 10
+                                                      ? `150px repeat(${images.length}, 1fr) 80px` // Images share remaining space equally
+                                                      : images.length <= 12
+                                                        ? `150px repeat(${images.length}, minmax(110px, 1fr)) 80px`
+                                                        : `150px repeat(${images.length}, 110px) 80px` // Fixed width with scroll for many images
+                                                  : '150px 1fr 80px', // Fixed: Use proper grid layout for no images state
+                                                minWidth: images.length > 12 ? `${150 + (images.length * 110) + 80}px` : 'auto'
+                                              }}>
+                                                {/* Master Data Column */}
+                                                <div className="border-r border-gray-200 p-2 sticky left-0 z-10 bg-white">
+                                                  <div className="flex items-center space-x-2">
+                                                    <div className={`w-6 h-6 rounded-lg flex items-center justify-center ${
+                                                      item.status === 'verified'
+                                                        ? 'bg-green-100 border border-green-300'
+                                                        : 'bg-gray-100 border border-gray-300'
+                                                    }`}>
+                                                      {item.status === 'verified' ? (
+                                                        <CheckCircle className="w-3 h-3 text-green-600" />
+                                                      ) : (
+                                                        <XCircle className="w-3 h-3 text-gray-500" />
+                                                      )}
+                                                    </div>
+                                                    <div className="flex-1 min-w-0">
+                                                      {editingSerial === item.serial ? (
+                                                        <Input
+                                                          value={editSerialValue}
+                                                          onChange={(e) => setEditSerialValue(e.target.value)}
+                                                          onKeyDown={(e) => e.key === 'Enter' && handleEditSerial(item.serial)}
+                                                          className="font-mono text-xs h-8"
+                                                          autoFocus
+                                                        />
+                                                      ) : (
+                                                        <div className="font-mono font-semibold text-gray-900 text-xs truncate" title={item.serial}>
+                                                          {item.serial}
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  </div>
                                                 </div>
-                                                <div>
-                                                  <div className="font-mono font-semibold text-gray-900 text-sm">{item.serial}</div>
+
+                                                {/* Image Verification Columns */}
+                                                {images.length > 0 ? item.verifications.map((verification) => (
+                                                  <div key={verification.imageId} className={`border-r border-gray-200 last:border-r-0 p-2 ${matrixCellClass} ${images.length === 1 ? 'single-image' : ''}`}>
+                                                    <div className="flex items-center justify-center h-8 w-full">
+                                                      {verification.isVerified ? (
+                                                        <div className="w-full h-full rounded-lg border border-green-400 bg-green-50 hover:border-green-500 flex items-center justify-center transition-all duration-200 hover:scale-105 cursor-pointer">
+                                                          <span className="font-mono text-xs font-semibold truncate px-1 text-green-700" title={item.serial}>
+                                                            {item.serial.length > 10 ? `${item.serial.substring(0, 10)}...` : item.serial}
+                                                          </span>
+                                                        </div>
+                                                      ) : (
+                                                        <div className="w-full h-full rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center">
+                                                          <XCircle className="w-3 h-3 text-gray-400" />
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                )) : (
+                                                  <div className="p-2 text-center text-gray-500 text-sm flex items-center justify-center h-8">
+                                                    No verification data
+                                                  </div>
+                                                )}
+
+                                                {/* Actions Column */}
+                                                <div className="border-l border-gray-200 p-2 sticky right-0 z-10 bg-white">
+                                                  <div className="flex items-center justify-center space-x-1">
+                                                    {editingSerial === item.serial ? (
+                                                      <div className="flex space-x-1">
+                                                        <Button
+                                                          onClick={() => handleEditSerial(item.serial)}
+                                                          className="bg-green-600 hover:bg-green-700 text-white h-6 w-6 p-0"
+                                                          size="sm"
+                                                        >
+                                                          <Save className="w-3 h-3" />
+                                                        </Button>
+                                                        <Button
+                                                          onClick={cancelEdit}
+                                                          variant="outline"
+                                                          size="sm"
+                                                          className="h-6 w-6 p-0"
+                                                        >
+                                                          <X className="w-3 h-3" />
+                                                        </Button>
+                                                      </div>
+                                                    ) : (
+                                                      <div className="flex space-x-1">
+                                                        <Button
+                                                          onClick={() => startEdit(item.serial)}
+                                                          variant="outline"
+                                                          size="sm"
+                                                          className="text-blue-600 hover:text-blue-700 h-6 w-6 p-0"
+                                                        >
+                                                          <Edit className="w-3 h-3" />
+                                                        </Button>
+                                                        <Button
+                                                          onClick={() => setDeleteConfirmSerial(item.serial)}
+                                                          variant="outline"
+                                                          size="sm"
+                                                          className="text-red-600 hover:text-red-700 h-6 w-6 p-0"
+                                                        >
+                                                          <Trash2 className="w-3 h-3" />
+                                                        </Button>
+                                                      </div>
+                                                    )}
+                                                  </div>
                                                 </div>
                                               </div>
-
-                                              {/* Image Verification Columns */}
-                                              {item.verifications.map((verification) => (
-                                                <div key={verification.imageId} className="flex items-center justify-center">
-                                                  {verification.isVerified ? (
-                                                    <div className={`w-full h-10 rounded-lg border flex items-center justify-center transition-all duration-200 hover:scale-105 cursor-pointer ${
-                                                      verification.confidence >= 90
-                                                        ? 'border-green-400 bg-green-50 hover:border-green-500'
-                                                        : verification.confidence >= 80
-                                                          ? 'border-orange-400 bg-orange-50 hover:border-orange-500'
-                                                          : 'border-red-400 bg-red-50 hover:border-red-500'
-                                                    }`}>
-                                                      <span className={`font-mono text-xs font-semibold ${
-                                                        verification.confidence >= 90 ? 'text-green-700' :
-                                                        verification.confidence >= 80 ? 'text-orange-700' : 'text-red-700'
-                                                      }`}>
-                                                        {item.serial}
-                                                      </span>
-                                                    </div>
-                                                  ) : (
-                                                    <div className="w-full h-10 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center">
-                                                      <XCircle className="w-3 h-3 text-gray-400" />
-                                                    </div>
-                                                  )}
-                                                </div>
-                                              ))}
                                             </div>
                                           </div>
                                         ))}
@@ -1069,6 +1541,43 @@ const ProjectData: React.FC = () => {
                                     </div>
                                   );
                                 })()}
+
+                                {/* Delete Confirmation Dialog */}
+                                {deleteConfirmSerial && (
+                                  <Dialog open={!!deleteConfirmSerial} onOpenChange={() => setDeleteConfirmSerial(null)}>
+                                    <DialogContent className="sm:max-w-md">
+                                      <DialogHeader>
+                                        <DialogTitle className="flex items-center space-x-2">
+                                          <AlertTriangle className="w-5 h-5 text-red-600" />
+                                          <span>Confirm Deletion</span>
+                                        </DialogTitle>
+                                      </DialogHeader>
+                                      <div className="py-4">
+                                        <p className="text-gray-600">
+                                          Are you sure you want to delete the serial number{' '}
+                                          <span className="font-semibold text-gray-900">"{deleteConfirmSerial}"</span>?
+                                        </p>
+                                        <p className="text-sm text-gray-500 mt-2">
+                                          This action cannot be undone.
+                                        </p>
+                                      </div>
+                                      <div className="flex justify-end space-x-3">
+                                        <Button
+                                          onClick={() => setDeleteConfirmSerial(null)}
+                                          variant="outline"
+                                        >
+                                          Cancel
+                                        </Button>
+                                        <Button
+                                          onClick={() => handleDeleteSerial(deleteConfirmSerial)}
+                                          className="bg-red-600 hover:bg-red-700 text-white"
+                                        >
+                                          Delete
+                                        </Button>
+                                      </div>
+                                    </DialogContent>
+                                  </Dialog>
+                                )}
                               </CardContent>
                             </Card>
                           </div>

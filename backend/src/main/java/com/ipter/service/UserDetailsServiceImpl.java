@@ -21,14 +21,14 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     
     @Override
     @Transactional(readOnly = true)
-    public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        User user = userRepository.findByUsernameOrLoginIdOrEmail(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
-        
+    public UserDetails loadUserByUsername(String loginId) throws UsernameNotFoundException {
+        User user = userRepository.findByLoginId(loginId)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found with loginId: " + loginId));
+
         if (!user.isActive()) {
-            throw new UsernameNotFoundException("User account is deactivated: " + username);
+            throw new UsernameNotFoundException("User account is deactivated: " + loginId);
         }
-        
+
         return user;
     }
     

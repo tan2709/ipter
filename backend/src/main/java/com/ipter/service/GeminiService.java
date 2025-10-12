@@ -35,7 +35,7 @@ public class GeminiService {
     @Value("${gemini.api.key}")
     private String apiKey;
 
-    @Value("${gemini.api.url:https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent}")
+    @Value("${gemini.api.url}")
     private String apiUrl;
 
     private final ObjectMapper objectMapper;
@@ -133,7 +133,7 @@ public class GeminiService {
 
         GeminiRequestDTO.GenerationConfig config = new GeminiRequestDTO.GenerationConfig();
         config.setTemperature(0.1);
-        config.setMaxOutputTokens(2048);
+        config.setMaxOutputTokens(8192); // Increased from 2048 to handle large grid responses with many containers
         config.setResponseMimeType("application/json");
         request.setGenerationConfig(config);
 
@@ -188,80 +188,77 @@ public class GeminiService {
      * Prompt specialized for PDF container extraction as a flat list with optional example
      */
     private String createPdfExtractionPrompt(String exampleNumber) {
-        StringBuilder prompt = new StringBuilder();
-        prompt.append("""
-            CRITICAL: Analyze this PDF document and extract ALL container numbers/serial numbers/medication numbers found in the ENTIRE document.
-
-            IMPORTANT REQUIREMENTS:
-            1. Scan EVERY page of the PDF document thoroughly
-            2. Extract ALL serial numbers - do not stop at a certain count
-            3. Container numbers/serial numbers/medication numbers typically will be 6-8 digits numbers only
-            4. Look for numbers in tables, lists, headers, footers, and any other locations
-            5. Do not miss any serial numbers - completeness is critical
-            6. If there are 200+ serial numbers, extract ALL of them
-            """);
-
-        if (exampleNumber != null && !exampleNumber.trim().isEmpty()) {
-            prompt.append("\n\nEXAMPLE FORMAT: The container numbers should follow a similar format to this example: ")
-                  .append(exampleNumber.trim())
-                  .append("\nUse this example to help identify the correct pattern and format of container numbers in the document. Strictly do not send any other format serials or larger numbered serials, the example serial digit count will always be same that you must look for\n");
-        }
-
-        prompt.append("""
-
-            CONFIDENCE CALCULATION - CRITICAL FOR ACCURACY:
-            You MUST analyze each container number's visual quality and assign realistic confidence scores based on:
-
-            CONFIDENCE CALCULATION - CRITICAL FOR ACCURACY:
-            You MUST analyze each container number's visual quality and assign realistic confidence scores based on:
-
-            VISUAL QUALITY FACTORS FOR PDF TEXT:
-            1. TEXT CLARITY: Sharp, crisp text = higher confidence, blurry/pixelated = lower confidence
-            2. RESOLUTION: High-quality PDF = higher confidence, low-resolution scan = lower confidence
-            3. CONTRAST: Clear text against background = higher confidence, poor contrast = lower confidence
-            4. COMPLETENESS: Fully visible numbers = higher confidence, partially cut off = lower confidence
-            5. FONT QUALITY: Clear fonts = higher confidence, distorted/corrupted fonts = lower confidence
-            6. SCAN QUALITY: Clean scans = higher confidence, artifacts/noise = lower confidence
-            7. ORIENTATION: Straight text = higher confidence, rotated/skewed = lower confidence
-
-            CONFIDENCE SCORING FOR PDF:
-            - 95-99%: Perfect digital text, crystal clear, high resolution
-            - 90-94%: Excellent quality with minor imperfections
-            - 85-89%: Good quality with some clarity issues
-            - 80-84%: Fair quality, readable but with noticeable issues
-            - 75-79%: Marginal quality, readable but challenging
-            - 70-74%: Poor quality, barely readable
-            - 65-69%: Very poor quality, highly uncertain
-            - 60-64%: Extremely poor quality, best guess only
-            - Below 60%: Do not include unless absolutely necessary
-
-            REALISTIC CONFIDENCE REQUIREMENTS:
-            - DO NOT default to high confidence scores (95%+) for all extractions
-            - Most PDF scans will have varying quality across different areas
-            - Be honest about text quality - lower confidence is better than false accuracy
-            - Consider that different parts of the PDF may have different scan quality
-
-            Return a JSON object with an array of items. Each item must include the container number and a realistic confidence percentage based on visual analysis.
-
-            CRITICAL: Include ALL serial numbers found - do not truncate or limit the response. If there are 200+ serial numbers, include ALL of them in the JSON response.
-
-            Respond strictly in this JSON format:
-            {
-              \"items\": [
-                { \"number\": \"1234567\", \"confidence\": \"87%\" },
-                { \"number\": \"2345678\", \"confidence\": \"92%\" },
-                { \"number\": \"3456789\", \"confidence\": \"74%\" }
-              ]
-            }
-
-            If none are found, return: { \"items\": [] }
-
-            IMPORTANT: Do not truncate the response. Include ALL serial numbers found in the document, even if there are hundreds of them.
-            Do not include any additional commentary, keys, or explanations.
+    StringBuilder prompt = new StringBuilder();
+    prompt.append("""
+        CRITICAL: Extract ONLY medication numbers/container numbers from clinical trial shipping documents.
+        
+        SPECIFIC TARGET SECTIONS - ONLY EXTRACT FROM:
+        1. Sections explicitly labeled "Medication Numbers" 
+        2. Tables with "Serial No." column headers
+        3. Packing lists with medication number blocks
+        4. "Container Number" columns in drug transfer forms
+        
+        MEDICATION NUMBER PATTERNS TO EXTRACT:
+        - 6-digit numbers (like 529764, 248415)
+        - 7-digit numbers (like 2412849, 2413064)  
+        - 9-digit numbers with hyphens (like 153-057-286, 120-296-208)
+        - Numbers in sequential ranges/patterns
+        
+        STRICT EXCLUSIONS - IGNORE THESE COMPLETELY:
+        - Shipment references (12848591, 12666755)
+        - Airway bill numbers (210161059W, 600X33914725)
+        - Lot numbers (P228817-0020L001, E242681-0027L002)
+        - Temperature logger IDs (72140325453, 9204203177)
+        - Phone numbers, dates, weights, prices
+        - Page numbers, document references
+        - Protocol numbers (TAK-620-2004, 1305-0031)
+        - Customer references (TAK6200204300002470)
+        
+        CONTEXT-AWARE EXTRACTION:
         """);
 
-        return prompt.toString();
+    if (exampleNumber != null && !exampleNumber.trim().isEmpty()) {
+        prompt.append("Use this example pattern: ").append(exampleNumber.trim())
+              .append(" - look for numbers with similar format and context\n");
     }
+
+    prompt.append("""
+        
+        DOCUMENT STRUCTURE ANALYSIS:
+        - In ALMAC packing lists: Look for "Medication Numbers" blocks with grids of numbers
+        - In CTM Receipt Forms: Look for "Serial No." column in tables  
+        - In Drug Transfer forms: Look for "Container Number" columns
+        - In MSD packing slips: Look for "CID" blocks with sequential numbers
+        
+        EXTRACTION RULES:
+        1. Only extract from medication-specific sections
+        2. Look for numbers in organized blocks/grids/columns
+        3. Extract sequential ranges as individual numbers
+        4. Skip any numbers that appear in headers, footers, or reference sections
+        5. Focus on bulk listings (10+ numbers in sequence)
+        
+        CONFIDENCE SCORING:
+        - 95-99%: Clear medication numbers from labeled sections
+        - 90-94%: Numbers from appropriate medication contexts
+        - Below 90%: Any uncertainty about being medication numbers
+        
+        Return a JSON object with an array of items. Each item must include the container number and confidence percentage.
+        
+        Respond strictly in this JSON format:
+        {
+          "items": [
+            { "number": "123456", "confidence": "95%" },
+            { "number": "234567", "confidence": "96%" }
+          ]
+        }
+        
+        If no medication numbers are found, return: { "items": [] }
+        
+        CRITICAL: Only extract numbers that are clearly medication/container serial numbers from appropriate bulk listing sections.
+    """);
+
+    return prompt.toString();
+}
 
     /**
      * Create the prompt for container number extraction

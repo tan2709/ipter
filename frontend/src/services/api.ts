@@ -242,7 +242,7 @@ export interface SessionInfo {
 export interface CreateUserRequest {
   username: string;
   loginId: string;
-  email: string;
+  // email: string;
   password: string;
   role: UserRole;
   organization?: string;
@@ -525,17 +525,65 @@ export interface ProcessPdfResponse {
 
 export interface MasterDataResponse {
   id: string;
-  containerNumber: string;
-  lineNumber?: number;
-  pageNumber?: number;
-  confidenceScore?: number;
-  rawText?: string;
-  isValidated: boolean;
-  validationNotes?: string;
-  isMatched: boolean;
-  matchCount: number;
-  createdAt: string;
-  updatedAt: string;
+  project_id: string;
+  project_name: string;
+  container_number: string;
+  line_number?: number;
+  page_number?: number;
+  confidence_score?: number;
+  raw_text?: string;
+  is_validated: boolean;
+  validation_notes?: string;
+  is_matched: boolean;
+  match_count: number;
+  remarks?: string;
+  is_deleted: boolean;
+  deleted_at?: string;
+  deleted_by?: string;
+  created_by?: string;
+  updated_by?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateMasterDataRequest {
+  project_id: string;
+  container_number: string;
+  line_number?: number;
+  page_number?: number;
+  confidence_score?: number;
+  raw_text?: string;
+  is_validated?: boolean;
+  validation_notes?: string;
+  remarks?: string;
+}
+
+export interface UpdateMasterDataRequest {
+  container_number?: string;
+  line_number?: number;
+  page_number?: number;
+  confidence_score?: number;
+  raw_text?: string;
+  is_validated?: boolean;
+  validation_notes?: string;
+  remarks?: string;
+}
+
+export interface MasterDataListResponse {
+  data: MasterDataResponse[];
+  total_elements: number;
+  total_pages: number;
+  current_page: number;
+  page_size: number;
+  has_next: boolean;
+  has_previous: boolean;
+}
+
+export interface MasterDataStatistics {
+  totalActive: number;
+  totalValidated: number;
+  totalMatched: number;
+  totalWithRemarks: number;
 }
 
 export interface ImageDataResponse {
@@ -765,42 +813,75 @@ export const projectAPI = {
     return response.data;
   },
 
-  // Get master data for a project
-  getMasterData: async (projectId: string): Promise<MasterDataResponse[]> => {
-    // TODO: Replace with actual API call when backend is ready
-    // const response = await api.get(`/projects/${projectId}/master-data`);
-    // return response.data;
+  // ===== MASTER DATA CRUD OPERATIONS =====
 
-    // Mock data for testing
-    await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate API delay
-    return [
-      {
-        id: '1',
-        containerNumber: '999-9-999',
-        lineNumber: 1,
-        pageNumber: 1,
-        confidenceScore: 0.95,
-        rawText: 'Container: 999-9-999',
-        isValidated: true,
-        isMatched: true,
-        matchCount: 1,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      },
-      {
-        id: '2',
-        containerNumber: '888-8-888',
-        lineNumber: 2,
-        pageNumber: 1,
-        confidenceScore: 0.92,
-        rawText: 'Container: 888-8-888',
-        isValidated: true,
-        isMatched: false,
-        matchCount: 0,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      }
-    ];
+  // Create new master data entry
+  createMasterData: async (request: CreateMasterDataRequest): Promise<MasterDataResponse> => {
+    const response = await api.post('/master-data', request);
+    return response.data.data;
+  },
+
+  // Get master data by ID
+  getMasterDataById: async (id: string): Promise<MasterDataResponse> => {
+    const response = await api.get(`/master-data/${id}`);
+    return response.data.data;
+  },
+
+  // Get master data for a project with pagination
+  getMasterData: async (
+    projectId: string,
+    page: number = 0,
+    size: number = 20,
+    sortBy: string = 'created_at',
+    sortDir: string = 'desc'
+  ): Promise<MasterDataListResponse> => {
+    const response = await api.get(`/master-data/project/${projectId}`, {
+      params: { page, size, sortBy, sortDir }
+    });
+    return response.data.data;
+  },
+
+  // Search master data by pattern
+  searchMasterData: async (
+    projectId: string,
+    pattern: string,
+    page: number = 0,
+    size: number = 20,
+    sortBy: string = 'created_at',
+    sortDir: string = 'desc'
+  ): Promise<MasterDataListResponse> => {
+    const response = await api.get(`/master-data/project/${projectId}/search`, {
+      params: { pattern, page, size, sortBy, sortDir }
+    });
+    return response.data.data;
+  },
+
+  // Update master data entry
+  updateMasterData: async (id: string, request: UpdateMasterDataRequest): Promise<MasterDataResponse> => {
+    const response = await api.put(`/master-data/${id}`, request);
+    return response.data.data;
+  },
+
+  // Soft delete master data entry
+  deleteMasterData: async (id: string): Promise<void> => {
+    await api.delete(`/master-data/${id}`);
+  },
+
+  // Restore soft deleted master data entry
+  restoreMasterData: async (id: string): Promise<MasterDataResponse> => {
+    const response = await api.post(`/master-data/${id}/restore`);
+    return response.data.data;
+  },
+
+  // Permanently delete master data entry
+  permanentlyDeleteMasterData: async (id: string): Promise<void> => {
+    await api.delete(`/master-data/${id}/permanent`);
+  },
+
+  // Get master data statistics
+  getMasterDataStatistics: async (projectId: string): Promise<MasterDataStatistics> => {
+    const response = await api.get(`/master-data/project/${projectId}/statistics`);
+    return response.data.data;
   },
 
   // Extract containers using Gemini API
@@ -886,120 +967,147 @@ export const projectAPI = {
       masterData: [
         {
           id: '1',
-          containerNumber: '999-9-999',
-          lineNumber: 1,
-          pageNumber: 1,
-          confidenceScore: 0.95,
-          rawText: 'Container: 999-9-999',
-          isValidated: true,
-          isMatched: true,
-          matchCount: 1,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '999-9-999',
+          line_number: 1,
+          page_number: 1,
+          confidence_score: 0.95,
+          raw_text: 'Container: 999-9-999',
+          is_validated: true,
+          is_matched: true,
+          match_count: 1,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         },
         {
           id: '2',
-          containerNumber: '888-8-888',
-          lineNumber: 2,
-          pageNumber: 1,
-          confidenceScore: 0.92,
-          rawText: 'Container: 888-8-888',
-          isValidated: true,
-          isMatched: false,
-          matchCount: 0,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '888-8-888',
+          line_number: 2,
+          page_number: 1,
+          confidence_score: 0.92,
+          raw_text: 'Container: 888-8-888',
+          is_validated: true,
+          is_matched: false,
+          match_count: 0,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         },
         {
           id: '3',
-          containerNumber: '777-7-777',
-          lineNumber: 3,
-          pageNumber: 1,
-          confidenceScore: 0.88,
-          rawText: 'Container: 777-7-777',
-          isValidated: true,
-          isMatched: true,
-          matchCount: 1,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '777-7-777',
+          line_number: 3,
+          page_number: 1,
+          confidence_score: 0.88,
+          raw_text: 'Container: 777-7-777',
+          is_validated: true,
+          is_matched: true,
+          match_count: 1,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         },
         {
           id: '4',
-          containerNumber: '666-6-666',
-          lineNumber: 4,
-          pageNumber: 1,
-          confidenceScore: 0.91,
-          rawText: 'Container: 666-6-666',
-          isValidated: true,
-          isMatched: false,
-          matchCount: 0,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '666-6-666',
+          line_number: 4,
+          page_number: 1,
+          confidence_score: 0.91,
+          raw_text: 'Container: 666-6-666',
+          is_validated: true,
+          is_matched: false,
+          match_count: 0,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         },
         {
           id: '5',
-          containerNumber: '555-5-555',
-          lineNumber: 5,
-          pageNumber: 1,
-          confidenceScore: 0.94,
-          rawText: 'Container: 555-5-555',
-          isValidated: true,
-          isMatched: true,
-          matchCount: 2,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '555-5-555',
+          line_number: 5,
+          page_number: 1,
+          confidence_score: 0.94,
+          raw_text: 'Container: 555-5-555',
+          is_validated: true,
+          is_matched: true,
+          match_count: 2,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         },
         {
           id: '6',
-          containerNumber: '444-4-444',
-          lineNumber: 6,
-          pageNumber: 1,
-          confidenceScore: 0.89,
-          rawText: 'Container: 444-4-444',
-          isValidated: true,
-          isMatched: true,
-          matchCount: 1,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '444-4-444',
+          line_number: 6,
+          page_number: 1,
+          confidence_score: 0.89,
+          raw_text: 'Container: 444-4-444',
+          is_validated: true,
+          is_matched: true,
+          match_count: 1,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         },
         {
           id: '7',
-          containerNumber: '333-3-333',
-          lineNumber: 7,
-          pageNumber: 1,
-          confidenceScore: 0.93,
-          rawText: 'Container: 333-3-333',
-          isValidated: true,
-          isMatched: true,
-          matchCount: 1,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '333-3-333',
+          line_number: 7,
+          page_number: 1,
+          confidence_score: 0.93,
+          raw_text: 'Container: 333-3-333',
+          is_validated: true,
+          is_matched: true,
+          match_count: 1,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         },
         {
           id: '8',
-          containerNumber: '222-2-222',
-          lineNumber: 8,
-          pageNumber: 1,
-          confidenceScore: 0.87,
-          rawText: 'Container: 222-2-222',
-          isValidated: true,
-          isMatched: true,
-          matchCount: 1,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '222-2-222',
+          line_number: 8,
+          page_number: 1,
+          confidence_score: 0.87,
+          raw_text: 'Container: 222-2-222',
+          is_validated: true,
+          is_matched: true,
+          match_count: 1,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         },
         {
           id: '9',
-          containerNumber: '111-1-111',
-          lineNumber: 9,
-          pageNumber: 1,
-          confidenceScore: 0.96,
-          rawText: 'Container: 111-1-111',
-          isValidated: true,
-          isMatched: false,
-          matchCount: 0,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          project_id: 'project-1',
+          project_name: 'Sample Project',
+          container_number: '111-1-111',
+          line_number: 9,
+          page_number: 1,
+          confidence_score: 0.96,
+          raw_text: 'Container: 111-1-111',
+          is_validated: true,
+          is_matched: false,
+          match_count: 0,
+          is_deleted: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
         }
       ],
       imageData: [

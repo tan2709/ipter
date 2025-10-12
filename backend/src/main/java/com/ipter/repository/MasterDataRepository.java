@@ -98,6 +98,118 @@ public interface MasterDataRepository extends JpaRepository<MasterData, UUID> {
      * Check if container number exists in project (case insensitive)
      */
     @Query("SELECT COUNT(md) > 0 FROM MasterData md WHERE md.project = :project AND LOWER(md.containerNumber) = LOWER(:containerNumber)")
-    boolean existsByProjectAndContainerNumberIgnoreCase(@Param("project") Project project, 
+    boolean existsByProjectAndContainerNumberIgnoreCase(@Param("project") Project project,
                                                         @Param("containerNumber") String containerNumber);
+
+    // ===== SOFT DELETE SUPPORT =====
+
+    /**
+     * Find all active (non-deleted) master data by project
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false ORDER BY md.createdAt DESC")
+    List<MasterData> findActiveByProject(@Param("project") Project project);
+
+    /**
+     * Find all active (non-deleted) master data by project with pagination
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false")
+    Page<MasterData> findActiveByProject(@Param("project") Project project, Pageable pageable);
+
+    /**
+     * Find active master data by project and container number
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.containerNumber = :containerNumber AND md.isDeleted = false")
+    Optional<MasterData> findActiveByProjectAndContainerNumber(@Param("project") Project project,
+                                                              @Param("containerNumber") String containerNumber);
+
+    /**
+     * Find active master data by project and container number (case insensitive)
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND LOWER(md.containerNumber) = LOWER(:containerNumber) AND md.isDeleted = false")
+    Optional<MasterData> findActiveByProjectAndContainerNumberIgnoreCase(@Param("project") Project project,
+                                                                         @Param("containerNumber") String containerNumber);
+
+    /**
+     * Check if active container number exists in project
+     */
+    @Query("SELECT COUNT(md) > 0 FROM MasterData md WHERE md.project = :project AND md.containerNumber = :containerNumber AND md.isDeleted = false")
+    boolean existsActiveByProjectAndContainerNumber(@Param("project") Project project,
+                                                   @Param("containerNumber") String containerNumber);
+
+    /**
+     * Check if active container number exists in project (case insensitive)
+     */
+    @Query("SELECT COUNT(md) > 0 FROM MasterData md WHERE md.project = :project AND LOWER(md.containerNumber) = LOWER(:containerNumber) AND md.isDeleted = false")
+    boolean existsActiveByProjectAndContainerNumberIgnoreCase(@Param("project") Project project,
+                                                             @Param("containerNumber") String containerNumber);
+
+    /**
+     * Count active master data by project
+     */
+    @Query("SELECT COUNT(md) FROM MasterData md WHERE md.project = :project AND md.isDeleted = false")
+    long countActiveByProject(@Param("project") Project project);
+
+    /**
+     * Find deleted master data by project
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = true ORDER BY md.deletedAt DESC")
+    List<MasterData> findDeletedByProject(@Param("project") Project project);
+
+    /**
+     * Find deleted master data by project with pagination
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = true ORDER BY md.deletedAt DESC")
+    Page<MasterData> findDeletedByProject(@Param("project") Project project, Pageable pageable);
+
+    // ===== SEARCH AND FILTER METHODS =====
+
+    /**
+     * Search active master data by container number pattern
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false AND LOWER(md.containerNumber) LIKE LOWER(CONCAT('%', :pattern, '%')) ORDER BY md.createdAt DESC")
+    List<MasterData> searchActiveByContainerNumberPattern(@Param("project") Project project,
+                                                          @Param("pattern") String pattern);
+
+    /**
+     * Search active master data by container number pattern with pagination
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false AND LOWER(md.containerNumber) LIKE LOWER(CONCAT('%', :pattern, '%'))")
+    Page<MasterData> searchActiveByContainerNumberPattern(@Param("project") Project project,
+                                                          @Param("pattern") String pattern,
+                                                          Pageable pageable);
+
+    /**
+     * Find active master data by validation status
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false AND md.isValidated = :isValidated ORDER BY md.createdAt DESC")
+    List<MasterData> findActiveByProjectAndValidationStatus(@Param("project") Project project,
+                                                           @Param("isValidated") boolean isValidated);
+
+    /**
+     * Find active master data by match status
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false AND md.isMatched = :isMatched ORDER BY md.createdAt DESC")
+    List<MasterData> findActiveByProjectAndMatchStatus(@Param("project") Project project,
+                                                       @Param("isMatched") boolean isMatched);
+
+    /**
+     * Find active master data with remarks
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false AND md.remarks IS NOT NULL AND md.remarks != '' ORDER BY md.createdAt DESC")
+    List<MasterData> findActiveWithRemarks(@Param("project") Project project);
+
+    /**
+     * Find active master data created by specific user
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false AND md.createdBy.username = :username ORDER BY md.createdAt DESC")
+    List<MasterData> findActiveByProjectAndCreatedBy(@Param("project") Project project,
+                                                     @Param("username") String username);
+
+    /**
+     * Find active master data updated within date range
+     */
+    @Query("SELECT md FROM MasterData md WHERE md.project = :project AND md.isDeleted = false AND md.updatedAt BETWEEN :startDate AND :endDate ORDER BY md.updatedAt DESC")
+    List<MasterData> findActiveByProjectAndUpdatedDateRange(@Param("project") Project project,
+                                                           @Param("startDate") java.time.LocalDateTime startDate,
+                                                           @Param("endDate") java.time.LocalDateTime endDate);
 }

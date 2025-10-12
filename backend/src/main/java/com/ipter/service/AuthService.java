@@ -82,7 +82,7 @@ public class AuthService {
      */
     @Transactional
     public LoginResponse login(LoginRequest request) throws Exception {
-        System.out.println("DEBUG: Login attempt for username: " + request.getUsername());
+        System.out.println("DEBUG: Login attempt for loginId: " + request.getUsername());
 
         // Check concurrent user limit before authentication
         if (!sessionManagementService.canUserLogin()) {
@@ -90,10 +90,10 @@ public class AuthService {
         }
 
         // First, check if user exists and handle pre-authentication checks
-        Optional<User> userOpt = userRepository.findByUsernameOrLoginIdOrEmail(request.getUsername());
+        Optional<User> userOpt = userRepository.findByLoginId(request.getUsername());
         if (userOpt.isPresent()) {
             User user = userOpt.get();
-            System.out.println("DEBUG: User found: " + user.getUsername() + ", failed attempts: " + user.getFailedLoginAttempts() + ", active: " + user.isActive());
+            System.out.println("DEBUG: User found: " + user.getLoginId() + ", failed attempts: " + user.getFailedLoginAttempts() + ", active: " + user.isActive());
 
             // Check if user account is locked due to failed attempts
             if (!user.isAccountNonLocked()) {
@@ -121,18 +121,18 @@ public class AuthService {
                 throw new BadCredentialsException("This user account is currently disabled. Please contact an administrator for assistance.");
             }
         } else {
-            System.out.println("DEBUG: User not found for username: " + request.getUsername());
+            System.out.println("DEBUG: User not found for loginId: " + request.getUsername());
         }
 
         try {
-            System.out.println("DEBUG: Attempting authentication for user: " + request.getUsername());
+            System.out.println("DEBUG: Attempting authentication for loginId: " + request.getUsername());
             // Authenticate user
             Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
             );
 
             User user = (User) authentication.getPrincipal();
-            System.out.println("DEBUG: Authentication successful for user: " + user.getUsername());
+            System.out.println("DEBUG: Authentication successful for user: " + user.getLoginId());
 
             // All user roles (USER, REVIEWER, ADMINISTRATOR) are allowed to login
             // No additional role-based restrictions needed here
@@ -146,7 +146,7 @@ public class AuthService {
             String token = jwtUtil.generateToken(user);
 
             // Create user session
-            sessionManagementService.createSession(user.getId().toString(), user.getUsername());
+            sessionManagementService.createSession(user.getId().toString(), user.getLoginId());
 
             // Calculate token expiration time
             long expiresIn = jwtUtil.getTokenRemainingTime(token);
@@ -157,7 +157,7 @@ public class AuthService {
                                    user.getEmail(), user.getRole(), expiresIn, user.isMustChangePassword());
 
         } catch (AuthenticationException e) {
-            System.out.println("DEBUG: Authentication failed for user: " + request.getUsername() + ", exception: " + e.getClass().getSimpleName() + " - " + e.getMessage());
+            System.out.println("DEBUG: Authentication failed for loginId: " + request.getUsername() + ", exception: " + e.getClass().getSimpleName() + " - " + e.getMessage());
 
             // Handle failed authentication (wrong password) in a separate transaction
             if (userOpt.isPresent()) {
@@ -170,10 +170,10 @@ public class AuthService {
                     throw new BadCredentialsException("Account has been locked due to too many failed login attempts. Please contact an administrator.");
                 }
             } else {
-                System.out.println("DEBUG: User not found in catch block for username: " + request.getUsername());
+                System.out.println("DEBUG: User not found in catch block for loginId: " + request.getUsername());
             }
 
-            throw new BadCredentialsException("Invalid username or password");
+            throw new BadCredentialsException("Invalid loginId or password");
         }
     }
 
@@ -184,8 +184,8 @@ public class AuthService {
      */
     @Transactional(readOnly = true)
     public User getCurrentUser(String token) {
-        String username = jwtUtil.extractUsername(token);
-        return userRepository.findByUsername(username)
+        String loginId = jwtUtil.extractLoginId(token);
+        return userRepository.findByLoginId(loginId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
     }
 
@@ -210,8 +210,8 @@ public class AuthService {
             throw new Exception("Invalid token");
         }
 
-        String username = jwtUtil.extractUsername(token);
-        User user = userRepository.findByUsername(username)
+        String loginId = jwtUtil.extractLoginId(token);
+        User user = userRepository.findByLoginId(loginId)
                 .orElseThrow(() -> new Exception("User not found"));
 
         if (!user.isActive()) {
@@ -235,8 +235,8 @@ public class AuthService {
             throw new Exception("Invalid or expired token");
         }
 
-        String username = jwtUtil.extractUsername(token);
-        User user = userRepository.findByUsername(username)
+        String loginId = jwtUtil.extractLoginId(token);
+        User user = userRepository.findByLoginId(loginId)
                 .orElseThrow(() -> new Exception("User not found"));
 
         if (!user.isActive()) {

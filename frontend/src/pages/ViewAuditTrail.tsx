@@ -384,7 +384,7 @@ const ViewAuditTrail: React.FC = () => {
             </div>
             <div>
               <h1 className="text-3xl font-bold text-gray-900 font-georgia">Audit Trail</h1>
-              <p className="text-gray-600 font-verdana">Monitor and review system activities</p>
+              {/* <p className="text-gray-600 font-verdana">Monitor and review system activities</p> */}
             </div>
           </div>
         </div>

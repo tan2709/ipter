@@ -46,6 +46,7 @@ class UserManagementServiceTest {
     void setUp() {
         createUserRequest = new CreateUserRequest();
         createUserRequest.setUsername("testuser");
+        createUserRequest.setLoginId("testlogin");
         createUserRequest.setEmail("test@example.com");
         createUserRequest.setPassword("password123");
         createUserRequest.setRole(UserRole.USER);
@@ -56,6 +57,7 @@ class UserManagementServiceTest {
         mockUser = new User();
         mockUser.setId(UUID.randomUUID());
         mockUser.setUsername("testuser");
+        mockUser.setLoginId("testlogin");
         mockUser.setEmail("test@example.com");
         mockUser.setPassword("encodedPassword");
         mockUser.setRole(UserRole.USER);
@@ -69,7 +71,7 @@ class UserManagementServiceTest {
     void testCreateUser_Success() throws Exception {
         // Arrange
         when(userRepository.existsByUsername(anyString())).thenReturn(false);
-        when(userRepository.existsByEmail(anyString())).thenReturn(false);
+        when(userRepository.existsByLoginId(anyString())).thenReturn(false);
         when(passwordEncoder.encode(anyString())).thenReturn("encodedPassword");
         when(userRepository.save(any(User.class))).thenReturn(mockUser);
 
@@ -79,6 +81,7 @@ class UserManagementServiceTest {
         // Assert
         assertNotNull(result);
         assertEquals("testuser", result.getUsername());
+        assertEquals("testlogin", result.getLoginId());
         assertEquals("test@example.com", result.getEmail());
         assertEquals(UserRole.USER, result.getRole());
         assertEquals("Test Org", result.getOrganization());
@@ -87,7 +90,7 @@ class UserManagementServiceTest {
         assertTrue(result.isActive());
 
         verify(userRepository).existsByUsername("testuser");
-        verify(userRepository).existsByEmail("test@example.com");
+        verify(userRepository).existsByLoginId("testlogin");
         verify(passwordEncoder).encode("password123");
         verify(userRepository).save(any(User.class));
         // Audit logging is now handled by frontend

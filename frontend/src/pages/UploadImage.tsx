@@ -210,6 +210,9 @@ const UploadImage: React.FC = () => {
 
     // Open verification dialog
     setShowVerificationDialog(true);
+
+    // Note: Don't clear uploadedImages here as the dialog needs them for processing
+    // Images will be cleared when dialog closes or processing completes
   };
 
 
@@ -303,13 +306,15 @@ const UploadImage: React.FC = () => {
                       onDragOver={handleDrag}
                       onDrop={handleDrop}
                     >
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={handleFileChange}
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                      />
+                      {uploadedImages.length === 0 && (
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          onChange={handleFileChange}
+                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        />
+                      )}
                       {uploadedImages.length === 0 ? (
                         <div className="space-y-2">
                           <div className="w-12 h-12 bg-teal-100 rounded-full flex items-center justify-center mx-auto">
@@ -340,7 +345,7 @@ const UploadImage: React.FC = () => {
                             <p className="text-xs text-gray-600 mb-2">
                               Total: {(uploadedImages.reduce((acc, img) => acc + img.file.size, 0) / 1024 / 1024).toFixed(2)} MB
                             </p>
-                            <div className="flex justify-center space-x-2 mb-2">
+                            <div className="flex justify-center space-x-2 mb-2 relative z-10">
                               <Button
                                 type="button"
                                 variant="outline"
@@ -352,7 +357,7 @@ const UploadImage: React.FC = () => {
                                   setVerificationResult(null);
                                   setShowVerificationDialog(false);
                                 }}
-                                className="border-red-200 text-red-600 hover:bg-red-50 h-8 px-3 text-xs"
+                                className="border-red-200 text-red-600 hover:bg-red-50 h-8 px-3 text-xs relative z-20"
                               >
                                 <X className="w-3 h-3 mr-1" />
                                 Clear All
@@ -361,13 +366,29 @@ const UploadImage: React.FC = () => {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                onClick={() => (document.querySelector('input[type="file"]') as HTMLInputElement)?.click()}
-                                className="border-teal-200 text-teal-600 hover:bg-teal-50 h-8 px-3 text-xs"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  const fileInput = document.getElementById('add-more-input') as HTMLInputElement;
+                                  if (fileInput) fileInput.click();
+                                }}
+                                className="border-teal-200 text-teal-600 hover:bg-teal-50 h-8 px-3 text-xs relative z-20"
                               >
                                 <Plus className="w-3 h-3 mr-1" />
                                 Add More
                               </Button>
                             </div>
+
+                            {/* Hidden file input for Add More functionality */}
+                            <input
+                              id="add-more-input"
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              onChange={handleFileChange}
+                              className="hidden"
+                              style={{ display: 'none' }}
+                            />
 
                             {/* Display uploaded images in a grid within the dotted region */}
                             <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
@@ -431,13 +452,19 @@ const UploadImage: React.FC = () => {
       {/* Processing Dialog */}
       <ImageProcessingDialog
         open={showVerificationDialog}
-        onClose={() => setShowVerificationDialog(false)}
+        onClose={() => {
+          setShowVerificationDialog(false);
+          // Clear uploaded images when dialog closes
+          setUploadedImages([]);
+        }}
         uploadedImages={uploadedImages}
         projectName={selectedProject?.name || ''}
         projectId={selectedProject?.id}
         onComplete={(result) => {
           console.log('Processing completed:', result);
           showToast('Image verification completed successfully!', 'success');
+          // Clear uploaded images when processing completes
+          setUploadedImages([]);
         }}
       />
     </div>

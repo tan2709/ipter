@@ -26,9 +26,9 @@ public class FailedLoginService {
      * This ensures the failed login count is persisted even if the main authentication transaction fails
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public int handleFailedLoginAttempt(String username) {
-        System.out.println("DEBUG: Handling failed login attempt in separate transaction for user: " + username);
-        Optional<User> userOpt = userRepository.findByUsernameOrLoginIdOrEmail(username);
+    public int handleFailedLoginAttempt(String loginId) {
+        System.out.println("DEBUG: Handling failed login attempt in separate transaction for loginId: " + loginId);
+        Optional<User> userOpt = userRepository.findByLoginId(loginId);
         if (userOpt.isPresent()) {
             User user = userOpt.get();
             System.out.println("DEBUG: Current failed attempts: " + user.getFailedLoginAttempts());
@@ -53,7 +53,7 @@ public class FailedLoginService {
 
             return newFailedAttempts;
         } else {
-            System.out.println("DEBUG: User not found in separate transaction for username: " + username);
+            System.out.println("DEBUG: User not found in separate transaction for loginId: " + loginId);
             return 0;
         }
     }
@@ -62,12 +62,12 @@ public class FailedLoginService {
      * Reset failed login attempts for a user (called on successful login)
      */
     @Transactional
-    public void resetFailedLoginAttempts(String username) {
-        Optional<User> userOpt = userRepository.findByUsernameOrLoginIdOrEmail(username);
+    public void resetFailedLoginAttempts(String loginId) {
+        Optional<User> userOpt = userRepository.findByLoginId(loginId);
         if (userOpt.isPresent()) {
             User user = userOpt.get();
             if (user.getFailedLoginAttempts() > 0) {
-                System.out.println("DEBUG: Resetting failed login attempts for user: " + username);
+                System.out.println("DEBUG: Resetting failed login attempts for loginId: " + loginId);
                 user.setFailedLoginAttempts(0);
                 user.setUpdatedAt(LocalDateTime.now());
                 userRepository.save(user);

@@ -30,10 +30,19 @@ public class JwtUtil {
     }
     
     /**
-     * Extract username from token
+     * Extract loginId from token
      */
-    public String extractUsername(String token) {
+    public String extractLoginId(String token) {
         return extractClaim(token, Claims::getSubject);
+    }
+
+    /**
+     * Extract username from token (deprecated - use extractLoginId)
+     * @deprecated Use extractLoginId instead
+     */
+    @Deprecated
+    public String extractUsername(String token) {
+        return extractLoginId(token);
     }
     
     /**
@@ -78,7 +87,7 @@ public class JwtUtil {
         claims.put("email", user.getEmail());
         claims.put("role", user.getRole().name());
         claims.put("isActive", user.isActive());
-        return createToken(claims, user.getUsername());
+        return createToken(claims, user.getLoginId());
     }
     
     /**
@@ -99,8 +108,8 @@ public class JwtUtil {
      */
     public Boolean validateToken(String token, UserDetails userDetails) {
         try {
-            final String username = extractUsername(token);
-            return (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
+            final String loginId = extractLoginId(token);
+            return (loginId.equals(userDetails.getUsername()) && !isTokenExpired(token));
         } catch (JwtException | IllegalArgumentException e) {
             return false;
         }

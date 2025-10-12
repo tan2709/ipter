@@ -50,14 +50,25 @@ public class AuditController {
     private UserManagementService userManagementService;
 
     /**
-     * Create an audit log entry (called from frontend)
+     * Create an audit log entry (called from frontend) - No authentication required
      */
     @PostMapping("/log")
     public ResponseEntity<?> createAuditLog(@Valid @RequestBody AuditLogRequest request,
                                            Authentication authentication,
                                            HttpServletRequest httpRequest) {
         try {
-            User user = userManagementService.findByUsername(authentication.getName());
+            User user = null;
+
+            // Try to get user from authentication if available
+            if (authentication != null && authentication.isAuthenticated()) {
+                try {
+                    // authentication.getName() returns loginId (since User.getUsername() returns loginId)
+                    user = userManagementService.findByLoginId(authentication.getName());
+                } catch (Exception e) {
+                    // If user lookup fails, continue without user (anonymous logging)
+                    user = null;
+                }
+            }
 
             // Extract IP address and user agent if not provided
             if (request.getIpAddress() == null || request.getIpAddress().isEmpty()) {
@@ -262,7 +273,7 @@ public class AuditController {
     public ResponseEntity<?> reviewAuditLog(@Valid @RequestBody com.ipter.dto.AuditLogReviewRequest request,
                                            Authentication authentication) {
         try {
-            User reviewer = userManagementService.findByUsername(authentication.getName());
+            User reviewer = userManagementService.findByLoginId(authentication.getName());
             com.ipter.dto.AuditLogReviewResponse response = auditService.reviewAuditLog(request, reviewer);
 
             if (response.isSuccess()) {
@@ -287,7 +298,7 @@ public class AuditController {
     public ResponseEntity<?> bulkReviewPendingLogs(@Valid @RequestBody BulkAuditLogReviewRequest request,
                                                   Authentication authentication) {
         try {
-            User reviewer = userManagementService.findByUsername(authentication.getName());
+            User reviewer = userManagementService.findByLoginId(authentication.getName());
             BulkReviewResponse response = auditService.bulkReviewPendingLogs(request, reviewer);
 
             return ResponseEntity.ok(response);

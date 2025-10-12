@@ -51,8 +51,8 @@ export const DEMO_CONFIG = {
   // Security settings
   SECURITY: {
     ENABLE_TAMPER_PROTECTION: true,
-    ENABLE_DEV_TOOLS_DETECTION: true,
-    ENABLE_CONSOLE_PROTECTION: true,
+    ENABLE_DEV_TOOLS_DETECTION: false, // Disabled for development
+    ENABLE_CONSOLE_PROTECTION: false, // Disabled to allow developer console access
     ENABLE_WATERMARK: true,
     CHECK_INTERVAL_MS: 60000, // 1 minute
   }

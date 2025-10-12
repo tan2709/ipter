@@ -6,8 +6,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ramkousik/ipter:latest
-    container_name: ipter-application
+    image: macpie2000/ipter_new:latest
+    container_name: ipter-application-new
     ports:
       - "80:80"      # Frontend (nginx)
       - "8080:8080"  # Backend API

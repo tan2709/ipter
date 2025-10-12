@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { demoLock } from '../utils/demoLock';
+import { DEMO_CONFIG } from '../config/demoConfig';
 
 /**
  * Hook to add additional demo protection layers
@@ -48,6 +49,11 @@ export const useDemoProtection = () => {
   }, []);
 
   useEffect(() => {
+    // Only apply console protection if enabled in config
+    if (!DEMO_CONFIG.SECURITY.ENABLE_CONSOLE_PROTECTION) {
+      return;
+    }
+
     // Prevent common tampering attempts
     const preventTampering = () => {
       // Disable right-click context menu
@@ -63,25 +69,25 @@ export const useDemoProtection = () => {
           e.preventDefault();
           return false;
         }
-        
+
         // Disable Ctrl+Shift+I (Developer Tools)
         if (e.ctrlKey && e.shiftKey && e.key === 'I') {
           e.preventDefault();
           return false;
         }
-        
+
         // Disable Ctrl+Shift+J (Console)
         if (e.ctrlKey && e.shiftKey && e.key === 'J') {
           e.preventDefault();
           return false;
         }
-        
+
         // Disable Ctrl+U (View Source)
         if (e.ctrlKey && e.key === 'u') {
           e.preventDefault();
           return false;
         }
-        
+
         // Disable Ctrl+Shift+C (Element Inspector)
         if (e.ctrlKey && e.shiftKey && e.key === 'C') {
           e.preventDefault();
@@ -105,18 +111,23 @@ export const useDemoProtection = () => {
   }, []);
 
   useEffect(() => {
+    // Only monitor developer tools if detection is enabled
+    if (!DEMO_CONFIG.SECURITY.ENABLE_DEV_TOOLS_DETECTION) {
+      return;
+    }
+
     // Monitor for developer tools
     let devToolsOpen = false;
-    
+
     const detectDevTools = () => {
       const threshold = 160;
-      
-      if (window.outerHeight - window.innerHeight > threshold || 
+
+      if (window.outerHeight - window.innerHeight > threshold ||
           window.outerWidth - window.innerWidth > threshold) {
         if (!devToolsOpen) {
           devToolsOpen = true;
           console.warn('Developer tools detected - demo protection active');
-          
+
           // Optional: Show warning or take action
           // For now, just log the detection
         }
@@ -126,11 +137,16 @@ export const useDemoProtection = () => {
     };
 
     const devToolsInterval = setInterval(detectDevTools, 1000);
-    
+
     return () => clearInterval(devToolsInterval);
   }, []);
 
   useEffect(() => {
+    // Only add watermark if enabled in config
+    if (!DEMO_CONFIG.SECURITY.ENABLE_WATERMARK) {
+      return;
+    }
+
     // Add demo watermark to prevent screenshots/recordings
     const addWatermark = () => {
       const watermark = document.createElement('div');
@@ -149,9 +165,9 @@ export const useDemoProtection = () => {
         font-family: Arial, sans-serif;
       `;
       watermark.textContent = '';
-      
+
       document.body.appendChild(watermark);
-      
+
       return () => {
         const existingWatermark = document.getElementById('demo-watermark');
         if (existingWatermark) {

@@ -3,16 +3,17 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { Card, CardContent } from './ui/card';
-import { 
-  CheckCircle, 
-  Loader2, 
-  Package, 
-  FileText, 
-  Database, 
+import {
+  CheckCircle,
+  Loader2,
+  Package,
+  FileText,
+  Database,
   Clock,
   AlertCircle,
   Copy,
-  ExternalLink
+  ExternalLink,
+  XCircle
 } from 'lucide-react';
 
 interface ProcessStep {
@@ -191,7 +192,11 @@ const ProjectCreationDialog: React.FC<ProjectCreationDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onOpenChange={() => {}}>
+    <Dialog open={open} onOpenChange={(isOpen) => {
+      if (!isOpen) {
+        onClose();
+      }
+    }}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh]">
         <DialogHeader>
           <DialogTitle className="flex items-center space-x-3">
@@ -234,13 +239,24 @@ const ProjectCreationDialog: React.FC<ProjectCreationDialogProps> = ({
 
           {/* Results Section */}
           {result && (
-            <Card className="border-green-200 bg-green-50">
+            <Card className={result.success ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"}>
               <CardContent className="p-6">
                 <div className="flex items-center space-x-3 mb-4">
-                  <CheckCircle className="w-6 h-6 text-green-600" />
-                  <h3 className="text-lg font-semibold text-green-800">
-                    Project Created Successfully!
-                  </h3>
+                  {result.success ? (
+                    <>
+                      <CheckCircle className="w-6 h-6 text-green-600" />
+                      <h3 className="text-lg font-semibold text-green-800">
+                        Project Created Successfully!
+                      </h3>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="w-6 h-6 text-red-600" />
+                      <h3 className="text-lg font-semibold text-red-800">
+                        Project Creation Failed
+                      </h3>
+                    </>
+                  )}
                 </div>
 
                 <div className="mb-4">
@@ -250,7 +266,21 @@ const ProjectCreationDialog: React.FC<ProjectCreationDialogProps> = ({
                   </div>
                 </div>
 
-                {result.extractedCount && (
+                {/* Show error message if creation failed */}
+                {!result.success && result.message && (
+                  <div className="mb-4 p-3 bg-red-100 border border-red-200 rounded-lg">
+                    <p className="text-sm text-red-800">{result.message}</p>
+                    {/* {result.errors && result.errors.length > 0 && (
+                      <ul className="mt-2 text-sm text-red-700 list-disc list-inside">
+                        {result.errors.map((error, index) => (
+                          <li key={index}>{error}</li>
+                        ))}
+                      </ul>
+                    )} */}
+                  </div>
+                )}
+
+                {result.success && result.extractedCount && (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-medium text-gray-600">Master Data Extracted</span>

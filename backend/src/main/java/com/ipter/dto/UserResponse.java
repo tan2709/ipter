@@ -36,7 +36,7 @@ public class UserResponse {
     
     public UserResponse(User user) {
         this.id = user.getId();
-        this.username = user.getUsername();
+        this.username = user.getUsernameField(); // Use the actual username field getter
         this.loginId = user.getLoginId();
         this.email = user.getEmail();
         this.role = user.getRole();

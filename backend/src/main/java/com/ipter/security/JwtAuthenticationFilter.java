@@ -36,26 +36,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         
         final String requestTokenHeader = request.getHeader("Authorization");
         
-        String username = null;
+        String loginId = null;
         String jwtToken = null;
-        
+
         // JWT Token is in the form "Bearer token". Remove Bearer word and get only the Token
         if (requestTokenHeader != null && requestTokenHeader.startsWith("Bearer ")) {
             jwtToken = requestTokenHeader.substring(7);
             try {
-                username = jwtUtil.extractUsername(jwtToken);
+                loginId = jwtUtil.extractLoginId(jwtToken);
             } catch (Exception e) {
                 logger.warn("Unable to get JWT Token or JWT Token has expired");
             }
         }
-        
-        // Once we get the token validate it
-        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
 
-            UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
+        // Once we get the token validate it
+        if (loginId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+
+            UserDetails userDetails = this.userDetailsService.loadUserByUsername(loginId);
 
             // Debug logging
-            logger.info("JWT Authentication - Username: " + username);
+            logger.info("JWT Authentication - LoginId: " + loginId);
             logger.info("JWT Authentication - User authorities: " + userDetails.getAuthorities());
 
             // If token is valid configure Spring Security to manually set authentication
@@ -72,9 +72,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // that the current user is authenticated. So it passes the Spring Security Configurations successfully.
                 SecurityContextHolder.getContext().setAuthentication(usernamePasswordAuthenticationToken);
 
-                logger.info("JWT Authentication successful for user: " + username + " with authorities: " + userDetails.getAuthorities());
+                logger.info("JWT Authentication successful for loginId: " + loginId + " with authorities: " + userDetails.getAuthorities());
             } else {
-                logger.warn("JWT token validation failed for user: " + username);
+                logger.warn("JWT token validation failed for loginId: " + loginId);
             }
         }
         

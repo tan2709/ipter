@@ -102,17 +102,18 @@ public class SecurityConfig {
                 .requestMatchers("/actuator/**").permitAll()
                 .requestMatchers("/swagger-ui/**").permitAll()
                 .requestMatchers("/v3/api-docs/**").permitAll()
+                .requestMatchers("/audit/log").permitAll()  // Allow public access to audit log creation
 
                 // Admin only endpoints
                 .requestMatchers("/admin/**").hasRole("ADMINISTRATOR")
                 .requestMatchers("/users/**").hasRole("ADMINISTRATOR")
                 .requestMatchers("/sessions/**").hasRole("ADMINISTRATOR")
                 // Note: /audit/** and /projects/** now use method-level @PreAuthorize for fine-grained control
-                
+
                 // Admin only endpoints for deletion
                 .requestMatchers("/projects/*/delete").hasRole("ADMINISTRATOR")
                 .requestMatchers("/images/*/delete").hasRole("ADMINISTRATOR")
-                
+
                 // Authenticated endpoints
                 .anyRequest().authenticated()
             );

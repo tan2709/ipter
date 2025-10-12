@@ -44,8 +44,7 @@ public class User implements UserDetails {
     private String loginId;
     
     @Email(message = "Email should be valid")
-    @NotBlank(message = "Email is required")
-    @Column(unique = true, nullable = false)
+    @Column(unique = true, nullable = true)
     private String email;
     
     @NotBlank(message = "Password is required")
@@ -121,7 +120,7 @@ public class User implements UserDetails {
     
     @Override
     public String getUsername() {
-        return username;
+        return loginId; // Return loginId for Spring Security authentication
     }
     
     @Override
@@ -147,7 +146,9 @@ public class User implements UserDetails {
     // Getters and Setters
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
-    
+
+    // Getter for the actual username field (not UserDetails.getUsername())
+    public String getUsernameField() { return username; }
     public void setUsername(String username) { this.username = username; }
 
     public String getLoginId() { return loginId; }

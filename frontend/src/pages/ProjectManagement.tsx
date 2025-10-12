@@ -342,7 +342,7 @@ const ProjectManagement: React.FC = () => {
               </div>
               <div>
                 <h1 className="text-3xl font-bold text-gray-900 font-header">Project Management</h1>
-                <p className="text-gray-600 font-body">Create and manage pharmaceutical shipment projects</p>
+                {/* <p className="text-gray-600 font-body">Create and manage pharmaceutical shipment projects</p> */}
               </div>
             </div>
 
@@ -373,7 +373,7 @@ const ProjectManagement: React.FC = () => {
                 <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
                   {/* Project Information Section */}
                   <div className="space-y-6">
-                    <div className="border-b border-gray-200 pb-4">
+                    <div className="border-b border-gray-200">
                       <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center" style={{ fontFamily: 'Georgia, serif' }}>
                         <FileText className="w-5 h-5 mr-2 text-gray-600" />
                         Project Information
@@ -402,12 +402,12 @@ const ProjectManagement: React.FC = () => {
 
                       <div className="space-y-2">
                         <Label htmlFor="shipper" className="text-sm font-medium text-gray-700" style={{ fontFamily: 'Verdana, sans-serif' }}>
-                          Shipper *
+                          Shipper
                         </Label>
                         <Input
                           id="shipper"
                           placeholder="DHL Logistics"
-                          {...register('shipper', { required: 'Shipper is required' })}
+                          {...register('shipper')}
                           className="h-9 border-gray-300 focus:border-blue-500 focus:ring-blue-500"
                         />
                         {errors.shipper && (
@@ -561,19 +561,25 @@ const ProjectManagement: React.FC = () => {
                       />
                     </div>
 
-                    {/* Example Container Number - Optional field */}
+                    {/* Example Container Number - Required field */}
                     <div className="space-y-2">
                       <Label htmlFor="exampleContainerNumber" className="text-sm font-medium text-gray-700">
-                        Example Container Number <span className="text-gray-500">(Optional)</span>
+                        Example Container Number *
                       </Label>
                       <Input
                         id="exampleContainerNumber"
                         placeholder="e.g., ABC123456, XYZ789012"
-                        {...register('exampleContainerNumber')}
+                        {...register('exampleContainerNumber', { required: 'Example Container Number is required' })}
                         className="h-9"
                       />
+                      {errors.exampleContainerNumber && (
+                        <p className="text-xs text-red-600 flex items-center space-x-1">
+                          <span className="w-1 h-1 bg-red-500 rounded-full"></span>
+                          <span>{errors.exampleContainerNumber.message}</span>
+                        </p>
+                      )}
                       <p className="text-xs text-gray-500">
-                        Provide any serial number from the PDF to extrat accurately.
+                        Provide any serial number from the PDF to extract accurately.
                       </p>
                     </div>
 

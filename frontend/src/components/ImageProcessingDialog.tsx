@@ -920,7 +920,7 @@ const ImageProcessingDialog: React.FC<ImageProcessingDialogProps> = ({
                           ) : (
                             <>
                               <RefreshCw className="w-4 h-4 mr-1" />
-                              Retry AI
+                              Retry
                             </>
                           )}
                         </Button>

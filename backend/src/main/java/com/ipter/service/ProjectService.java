@@ -373,8 +373,8 @@ public class ProjectService {
      */
     private User getCurrentUser() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        String username = authentication.getName();
-        return userRepository.findByUsername(username)
+        String loginId = authentication.getName(); // authentication.getName() returns loginId now
+        return userRepository.findByLoginId(loginId)
                 .orElseThrow(() -> new RuntimeException("Current user not found"));
     }
 }

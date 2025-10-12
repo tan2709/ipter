@@ -20,13 +20,13 @@ import { AuditLogger } from '../utils/auditLogger';
 import { UserPlus, Users, Eye, EyeOff, Loader2, Shield, Building, MapPin, User, Key, Settings, Search, Filter, MoreHorizontal, Calendar, Clock, RefreshCw, AlertCircle, CheckCircle, Edit, Trash2, Unlock, RotateCcw } from 'lucide-react';
 
 const createUserSchema = z.object({
-  username: z.string().optional(),
-  loginId: z.string().optional(),
-  password: z.string().optional(),
+  username: z.string().min(3, "Username must be at least 3 characters").max(50, "Username must be at most 50 characters"),
+  loginId: z.string().min(3, "Login ID must be at least 3 characters").max(50, "Login ID must be at most 50 characters"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
   role: z.nativeEnum(UserRole).optional(),
-  organization: z.string().optional(),
-  designation: z.string().optional(),
-  address: z.string().optional(),
+  organization: z.string().max(100, "Organization name cannot exceed 100 characters").optional(),
+  designation: z.string().max(100, "Designation cannot exceed 100 characters").optional(),
+  address: z.string().max(500, "Address cannot exceed 500 characters").optional(),
   canViewAuditTrail: z.boolean(),
   canCreateProjects: z.boolean(),
   canViewReports: z.boolean(),
@@ -212,10 +212,10 @@ const UserManagement: React.FC = () => {
 
     try {
       const createUserData: CreateUserRequest = {
-        username: data.username || '',
-        loginId: data.loginId || '',
-        email: `${data.username || 'user'}@ipter.local`, // Generate default email based on username
-        password: data.password || '',
+        username: data.username,
+        loginId: data.loginId,
+        // email: `${data.username || 'user'}@ipter.local`, // Generate default email based on username
+        password: data.password,
         role: data.role || UserRole.USER,
         organization: data.organization || '',
         designation: data.designation || '',
@@ -501,7 +501,7 @@ const UserManagement: React.FC = () => {
               </div>
               <div>
                 <h1 className="text-3xl font-bold text-gray-900 font-header">User Management</h1>
-                <p className="text-gray-600 font-body">Manage user accounts and permissions</p>
+                {/* <p className="text-gray-600 font-body">Manage user accounts and permissions</p> */}
               </div>
             </div>
 
@@ -594,7 +594,7 @@ const UserManagement: React.FC = () => {
                             <Input
                               id="username"
                               type="text"
-                              placeholder="Enter login ID"
+                              placeholder="Enter username"
                               autoComplete="off"
                               {...register('username')}
                               className={`h-9 pl-3 pr-3 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${
@@ -619,7 +619,7 @@ const UserManagement: React.FC = () => {
                             <Input
                               id="loginId"
                               type="text"
-                              placeholder="Enter username"
+                              placeholder="Enter loginid"
                               autoComplete="off"
                               {...register('loginId')}
                               className={`h-9 pl-3 pr-3 border-2 rounded-lg transition-all duration-300 focus:border-z-sky focus:ring-2 focus:ring-z-sky/10 bg-white/80 backdrop-blur-sm ${

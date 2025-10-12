@@ -104,9 +104,9 @@ public class ImageService {
 
         // Get current user
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String username = auth.getName();
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new RuntimeException("User not found: " + username));
+        String loginId = auth.getName();
+        User user = userRepository.findByLoginId(loginId)
+                .orElseThrow(() -> new RuntimeException("User not found: " + loginId));
 
         // Get project
         Project project = projectRepository.findById(request.getProjectId())
