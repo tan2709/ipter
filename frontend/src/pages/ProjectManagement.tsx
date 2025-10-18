@@ -12,6 +12,9 @@ import { FolderOpen, Upload, FileText, Calendar, Package, Truck, FileCheck, X, C
 import { projectAPI, CreateProjectRequest, authAPI, ProjectResponse } from '../services/api';
 import ProjectCreationDialog from '../components/ProjectCreationDialog';
 import { AuditLogger } from '../utils/auditLogger';
+// @ts-ignore
+import { getNames } from 'country-list';
+
 
 interface ProjectFormData {
   name: string;
@@ -28,6 +31,7 @@ interface ProjectFormData {
   protocol: string;
   site: string;
   exampleContainerNumber: string;
+  country: string;
 }
 
 const ProjectManagement: React.FC = () => {
@@ -41,6 +45,7 @@ const ProjectManagement: React.FC = () => {
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeProjects, setActiveProjects] = useState<ProjectResponse[]>([]);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
+  const countries = getNames();
 
   const {
     register,
@@ -429,6 +434,28 @@ const ProjectManagement: React.FC = () => {
                           className="h-9"
                         />
                       </div>
+                      
+
+                      {/* Country Dropdown */}
+                      <div className="space-y-2">
+                        <Label htmlFor="country" className="text-sm font-medium text-gray-700 mt-4">
+                          Country <span className="text-red-500">*</span>
+                        </Label>
+                        <select
+                          id="country"
+                          {...register('country', { required: "Country is required" })}
+                          className="h-9 w-full border border-gray-300 rounded px-2"
+                        >
+                          <option value="">Select a country</option>
+                          {countries.map((country: string) => (
+                            <option key={country} value={country}>{country}</option>
+                          ))}
+                        </select>
+                        {errors.country && (
+                          <p className="text-red-500 text-sm mt-1">{errors.country.message}</p>
+                        )}
+                      </div>
+
 
                       <div className="space-y-2">
                         <Label htmlFor="compound" className="text-sm font-medium text-gray-700">
@@ -599,11 +626,10 @@ const ProjectManagement: React.FC = () => {
 
                         {!uploadedFile ? (
                           <div
-                            className={`relative border-2 border-dashed rounded-2xl p-8 text-center transition-all duration-300 cursor-pointer ${
-                              dragActive
-                                ? 'border-blue-400 bg-blue-50'
-                                : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
-                            }`}
+                            className={`relative border-2 border-dashed rounded-2xl p-8 text-center transition-all duration-300 cursor-pointer ${dragActive
+                              ? 'border-blue-400 bg-blue-50'
+                              : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
+                              }`}
                             onDragEnter={handleDrag}
                             onDragLeave={handleDrag}
                             onDragOver={handleDrag}

@@ -1,4 +1,4 @@
-import * as React from "react"
+/*import * as React from "react"
 
 import { cn } from "../../lib/utils"
 
@@ -34,4 +34,53 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
 )
 Input.displayName = "Input"
 
+export { Input }*/
+
+import * as React from "react"
+import { cn } from "../../lib/utils"
+import { Label } from "./label"
+
+export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+  label?: string         // Text label for the input
+  required?: boolean     // Show red * if true
+}
+
+const Input = React.forwardRef<HTMLInputElement, InputProps>(
+  ({ label, required, className, type = "text", style, ...props }, ref) => {
+    return (
+      <div className="mb-4">
+        {/* Render label with optional red * */}
+        {label && <Label required={required}>{label}</Label>}
+
+        {/* Actual input box */}
+        <input
+          type={type}
+          ref={ref}
+          required={required}
+          className={cn(
+            "flex h-10 w-full rounded-md border-2 bg-white px-3 py-2 text-sm placeholder:text-gray-500 focus-visible:outline-none transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50",
+            className
+          )}
+          style={{
+            borderColor: "#E4F2E7",
+            ...style,
+          }}
+          onFocus={(e) => {
+            e.target.style.borderColor = "#D9ECD2"
+            e.target.style.boxShadow = "0 0 0 3px rgba(174, 224, 232, 0.3)"
+          }}
+          onBlur={(e) => {
+            e.target.style.borderColor = "#E4F2E7"
+            e.target.style.boxShadow = "none"
+          }}
+          {...props}
+        />
+      </div>
+    )
+  }
+)
+
+Input.displayName = "Input"
+
 export { Input }
+
